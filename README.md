@@ -1,6 +1,6 @@
 ﻿# Eventualist.Extensions
 
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-8.0%20%7C%209.0%20%7C%2010.0%20%7C%2011.0-512BD4)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 A collection of lightweight, focused extension methods for common .NET types. Originally created for personal projects but available for anyone to use.
@@ -156,7 +156,7 @@ dotnet add package Eventualist.Extensions
 
 ## Compatibility
 
-- **Target Framework**: .NET 10.0 (net10.0)
+- **Target Frameworks**: .NET 8.0 (net8.0), .NET 9.0 (net9.0), .NET 10.0 (net10.0), .NET 11.0 (net11.0)
 - **C# Language Version**: 14.0
 - **License**: MIT
 
@@ -172,7 +172,7 @@ dotnet add package Eventualist.Extensions
 
 The project includes a GitHub Actions CI workflow (`.github/workflows/dotnet.yml`) that automatically:
 - Restores NuGet packages
-- Builds the solution using .NET 10 SDK
+- Builds the solution using .NET 11 SDK
 - Runs all unit tests
 
 ### Local Development
@@ -202,11 +202,11 @@ Contributions are welcome! Please:
 ## Author
 
 **Iede Snoek**  
-Email: info@esoxsolutions.nl  
-Company: Esox Solutions
+Email: snoekiede@gmail.com  
+Company: Iede Snoek
 
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
 
-Copyright (c) 2022-2025 Esox Solutions
+Copyright (c) 2022-2025 Iede Snoek

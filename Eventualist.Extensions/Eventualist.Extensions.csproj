@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+		<TargetFrameworks>net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
 		<Nullable>annotations</Nullable>
 		<LangVersion>14</LangVersion>
@@ -19,14 +19,14 @@
 			- Collection: IsEmpty, IsNotEmpty, and Chunk (splits a collection into sublists with a maximum length).
 			- Memoize: simple caching for Func delegates (supports up to two arguments).
 
-			Targeted for .NET 8.0, .NET 9.0, and .NET 10.0. MIT licensed.
+			Targeted for .NET 8.0, .NET 9.0, .NET 10.0, and .NET 11.0. MIT licensed.
 		</Description>
 
-		<Authors>Iede Snoek (info@esoxsolutions.nl)</Authors>
+		<Authors>Iede Snoek (snoekiede@gmail.com)</Authors>
 
-		<Company>Esox Solutions</Company>
+		<Company>Iede Snoek</Company>
 
-		<Copyright>(c) 2025 Esox Solutions</Copyright>
+		<Copyright>(c) 2025 Iede Snoek</Copyright>
 
 		<SignAssembly>True</SignAssembly>
 

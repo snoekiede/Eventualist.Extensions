@@ -1,6 +1,6 @@
 ﻿# Eventualist.Extensions
 
-[![.NET](https://img.shields.io/badge/.NET-8.0%20%7C%209.0%20%7C%2010.0-512BD4)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-8.0%20%7C%209.0%20%7C%2010.0%20%7C%2011.0-512BD4)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 A collection of lightweight, focused extension methods for common .NET types. Originally created for personal projects but available for anyone to use.
@@ -245,11 +245,11 @@ dotnet add package Eventualist.Extensions
 
 ## Compatibility
 
-- **Target Frameworks**: .NET 8.0 (net8.0), .NET 9.0 (net9.0), .NET 10.0 (net10.0)
+- **Target Frameworks**: .NET 8.0 (net8.0), .NET 9.0 (net9.0), .NET 10.0 (net10.0), .NET 11.0 (net11.0)
 - **C# Language Version**: 14.0
 - **License**: MIT
 
-The NuGet package includes separate assemblies for each supported framework, allowing you to use it in projects targeting .NET 8, .NET 9, or .NET 10.
+The NuGet package includes separate assemblies for each supported framework, allowing you to use it in projects targeting .NET 8, .NET 9, .NET 10, or .NET 11.
 
 ## Version History
 
@@ -279,7 +279,7 @@ The NuGet package includes separate assemblies for each supported framework, all
 
 The project includes a GitHub Actions CI workflow (`.github/workflows/dotnet.yml`) that automatically:
 - Restores NuGet packages
-- Builds the solution using .NET 10 SDK
+- Builds the solution using .NET 11 SDK
 - Runs all unit tests
 
 ### Local Development
@@ -315,16 +315,16 @@ For bug reports, feature requests, or questions, please open an issue on GitHub.
 
 For information about reporting security vulnerabilities and our security policies, please see our [Security Policy](../SECURITY.md).
 
-**Important**: Do not report security vulnerabilities through public GitHub issues. Please email info@esoxsolutions.nl instead.
+**Important**: Do not report security vulnerabilities through public GitHub issues. Please email snoekiede@gmail.com instead.
 
 ## Author
 
 **Iede Snoek**  
-Email: info@esoxsolutions.nl  
-Company: Esox Solutions
+Email: snoekiede@gmail.com  
+Company: Iede Snoek
 
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
 
-Copyright (c) 2022-2025 Esox Solutions
+Copyright (c) 2022-2025 Iede Snoek
