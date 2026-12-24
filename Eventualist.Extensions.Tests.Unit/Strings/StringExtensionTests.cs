@@ -255,6 +255,29 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         }
 
         [Fact]
+        public void TestTruncate_WithUnicodeGraphemes_NeverSplitsSurrogatePairsOrCombiningSequences()
+        {
+            Assert.Equal("A", "A😀B".Truncate(2, ""));
+            Assert.Equal("A😀", "A😀B".Truncate(3, ""));
+            Assert.Equal("A...", "A😀BCDE".Truncate(5, "..."));
+            Assert.Equal("A😀...", "A😀BCDE".Truncate(6, "..."));
+            Assert.Equal("", "e\u0301a".Truncate(1, ""));
+            Assert.Equal("e\u0301", "e\u0301a".Truncate(2, ""));
+        }
+
+        [Fact]
+        public void TestLeftAndRight_WithUnicodeGraphemes_NeverSplitsSurrogatePairsOrCombiningSequences()
+        {
+            Assert.Equal("A", "A😀B".Left(2));
+            Assert.Equal("A😀", "A😀B".Left(3));
+            Assert.Equal("B", "A😀B".Right(2));
+            Assert.Equal("😀B", "A😀B".Right(3));
+            Assert.Equal("", "e\u0301a".Left(1));
+            Assert.Equal("a", "e\u0301a".Right(1));
+            Assert.Equal("e\u0301a", "e\u0301a".Right(3));
+        }
+
+        [Fact]
         public void TestTruncate_WithNegativeLength_ReturnsEmptyString()
         {
             Assert.Equal("", "Hello World".Truncate(-5));

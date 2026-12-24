@@ -7,17 +7,19 @@
 		<Nullable>enable</Nullable>
 		<LangVersion>14</LangVersion>
 
-		<Version>5.0.2.0</Version>
+		<Version>6.0.0</Version>
 
 		<RunPostBuildEvent>Always</RunPostBuildEvent>
 
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<Description>
-			Lightweight extension methods for booleans, strings and collections. Includes:
-			- Bool: AddNot (conditionally prefixes a string), ToYesOrNo (converts bool to "yes"/"no").
-			- Collection: IsEmpty, IsNotEmpty, and Chunk (splits a collection into sublists with a maximum length).
-			- Memoize: simple caching for Func delegates (supports up to two arguments).
+			Lightweight, zero-dependency .NET extension library with full nullable reference type support. Includes:
+			- Functions: Thread-safe single-flight Memoize (0-6 parameters), stampede-safe MemoizeWithExpiration (with TimeProvider, maxCacheSize, and explicit exception caching), and Compose.
+			- Collections: Thread-safe ExtendedDictionary (composed over ConcurrentDictionary), nullable-aware WhereNotNull, ContainsAll with custom comparers, and CreateOrderedString.
+			- Strings: Grapheme-safe Reverse, Truncate, Abbreviate, Left, Right, ToSlug, casing helpers, and zero-allocation HasCorrectExtension.
+			- DateTime &amp; Validation: Localizable ToRelativeTime (with TimeProvider), Kind-preserving StartOfMonth/EndOfMonth, AddBusinessDays, Age, and MustComeBeforeAttribute (DateTime and DateTime?).
+			- Objects, Booleans &amp; Numerics: Receiver-inferred ThrowIfNull, AddNot, ToYesOrNo, and ToOrdinal.
 
 			Targeted for .NET 8.0, .NET 9.0, .NET 10.0, and .NET 11.0. MIT licensed.
 		</Description>
@@ -26,7 +28,7 @@
 
 		<Company>Iede Snoek</Company>
 
-		<Copyright>(c) 2025 Iede Snoek</Copyright>
+		<Copyright>(c) 2022-2026 Iede Snoek</Copyright>
 
 		<SignAssembly>True</SignAssembly>
 

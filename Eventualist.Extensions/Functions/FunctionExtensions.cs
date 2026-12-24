@@ -67,6 +67,13 @@ namespace Eventualist.Extensions.Functions
             /// Creates a thread-safe memoized function that caches results for a limited time,
             /// deduplicating concurrent recomputations per key, evicting expired entries, and optionally bounding cache size.
             /// </summary>
+            /// <remarks>
+            /// Intended for small-to-moderate caches (up to a few thousand entries). Normal lookups and non-evicting insertions
+            /// are O(1) on average, while periodic expired-entry sweeps (every 64 writes) and overflow eviction scan the cache
+            /// in O(n) time. When <paramref name="maxCacheSize"/> is exceeded, eviction uses approximate LRU ordering based on
+            /// last-accessed timestamps (approximate under concurrency or identical timestamps) and never evicts in-flight
+            /// computations. For very large, high-churn caches, prefer a dedicated cache such as <c>MemoryCache</c>.
+            /// </remarks>
             /// <param name="expiration">The positive time period after which cached values expire</param>
             /// <param name="maxCacheSize">Optional maximum number of entries to retain in the cache</param>
             /// <param name="comparer">Optional custom equality comparer for the parameter</param>
@@ -116,14 +123,14 @@ namespace Eventualist.Extensions.Functions
                             if (!existing.IsExpired(now))
                             {
                                 existing.Touch(now);
-                                return EvaluateEntry(cache, param, existing, cacheExceptions);
+                                return EvaluateEntry(cache, param, existing, cacheExceptions, maxCacheSize, clock);
                             }
 
                             var replacement = new ExpiringEntry<TResult>(() => function(param), expiration, clock, now);
                             if (cache.TryUpdate(param, replacement, existing))
                             {
-                                MaybeEvict(cache, now, maxCacheSize, ref writeCount, keepKey: param, keepEntry: replacement);
-                                return EvaluateEntry(cache, param, replacement, cacheExceptions);
+                                MaybeEvict(cache, now, maxCacheSize, ref writeCount, keepEntry: replacement);
+                                return EvaluateEntry(cache, param, replacement, cacheExceptions, maxCacheSize, clock);
                             }
 
                             // Another thread updated or removed this key; retry.
@@ -133,8 +140,8 @@ namespace Eventualist.Extensions.Functions
                         var newEntry = new ExpiringEntry<TResult>(() => function(param), expiration, clock, now);
                         if (cache.TryAdd(param, newEntry))
                         {
-                            MaybeEvict(cache, now, maxCacheSize, ref writeCount, keepKey: param, keepEntry: newEntry);
-                            return EvaluateEntry(cache, param, newEntry, cacheExceptions);
+                            MaybeEvict(cache, now, maxCacheSize, ref writeCount, keepEntry: newEntry);
+                            return EvaluateEntry(cache, param, newEntry, cacheExceptions, maxCacheSize, clock);
                         }
                     }
                 };
@@ -288,7 +295,9 @@ namespace Eventualist.Extensions.Functions
             ConcurrentDictionary<TParam, ExpiringEntry<TResult>> cache,
             TParam key,
             ExpiringEntry<TResult> entry,
-            bool cacheExceptions) where TParam : notnull
+            bool cacheExceptions,
+            int? maxCacheSize,
+            TimeProvider clock) where TParam : notnull
         {
             try
             {
@@ -299,6 +308,13 @@ namespace Eventualist.Extensions.Functions
                 cache.TryRemove(new KeyValuePair<TParam, ExpiringEntry<TResult>>(key, entry));
                 throw;
             }
+            finally
+            {
+                if (maxCacheSize.HasValue && cache.Count > maxCacheSize.Value)
+                {
+                    EvictOverflow(cache, clock.GetUtcNow(), maxCacheSize.Value, keepEntry: entry);
+                }
+            }
         }
 
         private static void MaybeEvict<TParam, TResult>(
@@ -306,7 +322,6 @@ namespace Eventualist.Extensions.Functions
             DateTimeOffset now,
             int? maxCacheSize,
             ref int writeCount,
-            TParam keepKey,
             ExpiringEntry<TResult> keepEntry) where TParam : notnull
         {
             const int sweepInterval = 64;
@@ -319,6 +334,19 @@ namespace Eventualist.Extensions.Functions
                 return;
             }
 
+            SweepExpired(cache, now, keepEntry);
+
+            if (maxCacheSize.HasValue && cache.Count > maxCacheSize.Value)
+            {
+                EvictOverflow(cache, now, maxCacheSize.Value, keepEntry);
+            }
+        }
+
+        private static void SweepExpired<TParam, TResult>(
+            ConcurrentDictionary<TParam, ExpiringEntry<TResult>> cache,
+            DateTimeOffset now,
+            ExpiringEntry<TResult> keepEntry) where TParam : notnull
+        {
             foreach (var pair in cache)
             {
                 if (!ReferenceEquals(pair.Value, keepEntry) && pair.Value.IsExpired(now))
@@ -326,13 +354,17 @@ namespace Eventualist.Extensions.Functions
                     cache.TryRemove(pair);
                 }
             }
+        }
 
-            if (!maxCacheSize.HasValue)
-            {
-                return;
-            }
+        private static void EvictOverflow<TParam, TResult>(
+            ConcurrentDictionary<TParam, ExpiringEntry<TResult>> cache,
+            DateTimeOffset now,
+            int maxCacheSize,
+            ExpiringEntry<TResult> keepEntry) where TParam : notnull
+        {
+            SweepExpired(cache, now, keepEntry);
 
-            while (cache.Count > maxCacheSize.Value)
+            while (cache.Count > maxCacheSize)
             {
                 bool foundVictim = false;
                 KeyValuePair<TParam, ExpiringEntry<TResult>> victim = default;
@@ -340,7 +372,8 @@ namespace Eventualist.Extensions.Functions
 
                 foreach (var pair in cache)
                 {
-                    if (ReferenceEquals(pair.Value, keepEntry))
+                    // Never evict the entry we are keeping or any entry whose computation is still in-flight
+                    if (ReferenceEquals(pair.Value, keepEntry) || !pair.Value.IsCompleted)
                     {
                         continue;
                     }
@@ -388,6 +421,8 @@ namespace Eventualist.Extensions.Functions
                     }
                 }, LazyThreadSafetyMode.ExecutionAndPublication);
             }
+
+            public bool IsCompleted => _completed;
 
             public long LastAccessedTicks => Volatile.Read(ref _lastAccessedTicks);
 

@@ -394,6 +394,64 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
             Assert.Equal(2, attempts);
         }
 
+        [Fact]
+        public void TestMemoizeWithExpiration_EvictionDoesNotBreakSingleFlightForInFlightKey_AndTrimsOnCompletion()
+        {
+            var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            int key1Calls = 0;
+            int key2Calls = 0;
+
+            using var key1Entered = new ManualResetEventSlim(false);
+            using var key1Release = new ManualResetEventSlim(false);
+
+            Func<int, int> func = key =>
+            {
+                if (key == 1)
+                {
+                    Interlocked.Increment(ref key1Calls);
+                    key1Entered.Set();
+                    key1Release.Wait();
+                    return 100;
+                }
+
+                Interlocked.Increment(ref key2Calls);
+                return 200;
+            };
+
+            var memoized = func.MemoizeWithExpiration(
+                TimeSpan.FromMinutes(10),
+                maxCacheSize: 1,
+                timeProvider: clock);
+
+            // Step 1: Thread A starts computing key 1 and blocks in-flight
+            var threadA = Task.Run(() => memoized(1));
+            Assert.True(key1Entered.Wait(TimeSpan.FromSeconds(5)));
+
+            // Step 2-3: Thread B requests key 2 while key 1 is still in-flight (must not evict key 1)
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(200, memoized(2));
+            Assert.Equal(1, Volatile.Read(ref key2Calls));
+
+            // Step 4: Thread C requests key 1 while Thread A is still computing (must join Thread A, not recompute)
+            var threadC = Task.Run(() => memoized(1));
+
+            // Step 5-6: Release Thread A; both Thread A and Thread C receive 100 from the single computation
+            key1Release.Set();
+            Task.WaitAll(threadA, threadC);
+
+            Assert.Equal(100, threadA.Result);
+            Assert.Equal(100, threadC.Result);
+            Assert.Equal(1, Volatile.Read(ref key1Calls));
+
+            // Post-completion eviction should have trimmed cache back down to maxCacheSize = 1
+            // (key 1 completed last, so key 2 was evicted and calling key 2 recomputes)
+            Assert.Equal(100, memoized(1));
+            Assert.Equal(1, Volatile.Read(ref key1Calls));
+
+            Assert.Equal(200, memoized(2));
+            Assert.Equal(2, Volatile.Read(ref key2Calls));
+        }
+
         #endregion
 
         #region Compose Tests

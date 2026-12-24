@@ -109,14 +109,29 @@ namespace Eventualist.Extensions.Collections
         /// <summary>
         /// Gets the value associated with the specified key, or the type's default value when the key is not found; setting always stores the value.
         /// </summary>
+        /// <remarks>
+        /// This concrete indexer returns <see langword="default"/> when the key is absent and is annotated with <see cref="MaybeNullAttribute"/>
+        /// so nullable analysis warns callers to handle potential <see langword="null"/> values.
+        /// Accessing through <see cref="IDictionary{TKey, TValue}"/> or <see cref="IReadOnlyDictionary{TKey, TValue}"/>
+        /// follows the standard .NET contract and throws <see cref="KeyNotFoundException"/> for missing keys.
+        /// </remarks>
         /// <param name="key">The key of the value to get or set</param>
         /// <returns>The value associated with the key, or the default value for the type if the key is not found</returns>
         /// <exception cref="ArgumentNullException">Thrown when key is null</exception>
+        [MaybeNull]
         public TValue this[TKey key]
         {
-            get => _dictionary.TryGetValue(key, out TValue? value) ? value : default!;
+            get => _dictionary.TryGetValue(key, out TValue? value) ? value : default;
+            set => _dictionary[key] = value!;
+        }
+
+        TValue IDictionary<TKey, TValue>.this[TKey key]
+        {
+            get => _dictionary[key];
             set => _dictionary[key] = value;
         }
+
+        TValue IReadOnlyDictionary<TKey, TValue>.this[TKey key] => _dictionary[key];
 
         /// <inheritdoc />
         public ICollection<TKey> Keys => _dictionary.Keys;
@@ -159,9 +174,10 @@ namespace Eventualist.Extensions.Collections
         /// <returns>The value associated with the key, or default(TValue) if the key is not found</returns>
         /// <exception cref="ArgumentNullException">Thrown when key is null</exception>
         [Obsolete("Use CollectionExtensions.GetValueOrDefault() from System.Collections.Generic instead.")]
+        [return: MaybeNull]
         public TValue GetValueOrDefault(TKey key)
         {
-            return _dictionary.TryGetValue(key, out TValue? value) ? value : default!;
+            return _dictionary.TryGetValue(key, out TValue? value) ? value : default;
         }
 
         /// <summary>

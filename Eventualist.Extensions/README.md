@@ -32,7 +32,7 @@ Or in your `.csproj`:
 `Eventualist.Extensions.Functions`
 
 - **`Memoize()`** (0–6 parameters) — Single-flight thread-safe caching using `Lazy<T>` (`ExecutionAndPublication`). Transient exceptions are **not** cached by default (`cacheExceptions: false`) so subsequent calls retry automatically; opt in with `cacheExceptions: true` when desired.
-- **`MemoizeWithExpiration()`** — Time-limited single-flight memoization that prevents cache stampedes when an entry expires, supports deterministic testing via `TimeProvider`, sweeps expired entries, and supports bounded memory via `maxCacheSize` (LRU eviction).
+- **`MemoizeWithExpiration()`** — Time-limited single-flight memoization that prevents cache stampedes when an entry expires, supports deterministic testing via `TimeProvider`, sweeps expired entries, and supports bounded memory via `maxCacheSize` (approximate LRU eviction). Best suited for small-to-moderate caches (up to a few thousand entries); for very large high-churn caches, use a dedicated cache such as `MemoryCache`.
 - **`Compose()`** — Chains two functions (`first.Compose(second)`).
 
 ```csharp
@@ -57,7 +57,7 @@ var pipeline = addFive.Compose(x => $"Result: {x}");
 ### 2. Thread-Safe Default-Value Dictionary
 `Eventualist.Extensions.Collections`
 
-- **`ExtendedDictionary<TKey, TValue>`** — Built via composition over `ConcurrentDictionary<TKey, TValue>` and implementing `IDictionary<TKey, TValue>` and `IReadOnlyDictionary<TKey, TValue>`. Returns default values instead of throwing `KeyNotFoundException` on missing keys, with full thread-safe `GetOrAdd`, `TryAdd`, `TryUpdate`, `TryRemove`, and `AddOrUpdate`.
+- **`ExtendedDictionary<TKey, TValue>`** — Built via composition over `ConcurrentDictionary<TKey, TValue>` and implementing `IDictionary<TKey, TValue>` and `IReadOnlyDictionary<TKey, TValue>`. The concrete indexer (`dict[key]` annotated with `[MaybeNull]` and `dict[key, fallback]`) returns default values on missing keys, while `IDictionary`/`IReadOnlyDictionary` interface access follows the standard .NET contract (`KeyNotFoundException`). Includes thread-safe `GetOrAdd`, `TryAdd`, `TryUpdate`, `TryRemove`, and `AddOrUpdate`.
 
 ```csharp
 using Eventualist.Extensions.Collections;
@@ -96,11 +96,11 @@ bool hasTags = tags.ContainsAll(["csharp", "nuget"], StringComparer.OrdinalIgnor
 ### 4. Unicode-Safe & Contract-Enforced String Extensions
 `Eventualist.Extensions.Strings`
 
-- **`Truncate(maxLength, suffix)`** & **`Abbreviate(maxLength, symbol)`** — Guaranteed never to exceed `maxLength` (including suffix/symbol); `Abbreviate` respects word boundaries.
+- **`Truncate(maxLength, suffix)`** & **`Abbreviate(maxLength, symbol)`** — Guaranteed never to exceed `maxLength` (in UTF-16 code units, including suffix/symbol) and never split Unicode grapheme clusters or surrogate pairs; `Abbreviate` also respects word boundaries.
 - **`Reverse()`** — Reverses Unicode grapheme clusters intact (handles emoji, skin-tone modifiers, ZWJ sequences, and combining accents).
 - **`ToSlug()`** — Strips diacritics and produces URL-friendly slugs (`"café résumé"` → `"cafe-resume"`).
 - **`Titleize()`**, **`SplitCamelCase()`**, **`ToSentenceCase()`**, **`Capitalize()`** — Culture-aware casing and word splitting.
-- **`Left()`**, **`Right()`**, **`RemoveWhitespace()`**, **`ShowIfNone()`**, **`HasCorrectExtension()`** (zero-allocation default image check), **`ConvertToMimeType()`**, **`ParseDateFromDateTimePicker()`**, and **`StripHtml()`** *(note: regex-based; not for HTML sanitization or XSS prevention)*.
+- **`Left()`**, **`Right()`** (UTF-16 max length without splitting grapheme clusters), **`RemoveWhitespace()`**, **`ShowIfNone()`**, **`HasCorrectExtension()`** (zero-allocation default image check), **`ConvertToMimeType()`**, **`ParseDateFromDateTimePicker()`**, and **`StripHtml()`** *(note: regex-based; not for HTML sanitization or XSS prevention)*.
 
 ```csharp
 using Eventualist.Extensions.Strings;

@@ -417,10 +417,13 @@ namespace Eventualist.Extensions.Tests.Collections
         }
 
         [Fact]
-        public void IDictionaryInterface_IndexerReturnsDefaultForMissingKey()
+        public void IDictionaryInterface_IndexerThrowsKeyNotFoundExceptionForMissingKey()
         {
             IDictionary<string, int> dictionary = new ExtendedDictionary<string, int>();
-            Assert.Equal(0, dictionary["missing"]);
+            IReadOnlyDictionary<string, int> readOnlyDictionary = (IReadOnlyDictionary<string, int>)dictionary;
+
+            Assert.Throws<KeyNotFoundException>(() => _ = dictionary["missing"]);
+            Assert.Throws<KeyNotFoundException>(() => _ = readOnlyDictionary["missing"]);
         }
 
         [Fact]

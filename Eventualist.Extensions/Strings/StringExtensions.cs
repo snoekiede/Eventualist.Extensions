@@ -246,7 +246,7 @@ namespace Eventualist.Extensions.Strings
                 if (contentSpace <= 0)
                 {
                     var fallback = abbreviationSymbol.TrimStart();
-                    return fallback.Length <= maxLength ? fallback : fallback[..maxLength];
+                    return fallback.Length <= maxLength ? fallback : SafeSliceLeft(fallback, maxLength);
                 }
 
                 // Split into words and build result within the available content space
@@ -274,7 +274,7 @@ namespace Eventualist.Extensions.Strings
                 if (result.Length == 0)
                 {
                     var fallback = abbreviationSymbol.TrimStart();
-                    return fallback.Length <= maxLength ? fallback : fallback[..maxLength];
+                    return fallback.Length <= maxLength ? fallback : SafeSliceLeft(fallback, maxLength);
                 }
 
                 result.Append(abbreviationSymbol);
@@ -282,9 +282,10 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Truncates a string and appends a suffix when the string exceeds <paramref name="maxLength"/>, ensuring the total length does not exceed <paramref name="maxLength"/>
+            /// Truncates a string and appends a suffix when the string exceeds <paramref name="maxLength"/> (in UTF-16 code units),
+            /// ensuring the total length does not exceed <paramref name="maxLength"/> and never splitting Unicode grapheme clusters.
             /// </summary>
-            /// <param name="maxLength">The maximum total length of the returned string, including the suffix</param>
+            /// <param name="maxLength">The maximum total length (in UTF-16 code units) of the returned string, including the suffix</param>
             /// <param name="suffix">The suffix to append when truncated</param>
             /// <returns>The original string when it fits; otherwise, the truncated string with the suffix</returns>
             public string Truncate(int maxLength, string suffix = "...")
@@ -303,11 +304,11 @@ namespace Eventualist.Extensions.Strings
 
                 if (suffix.Length >= maxLength)
                 {
-                    return suffix[..maxLength];
+                    return SafeSliceLeft(suffix, maxLength);
                 }
 
                 int truncateLength = maxLength - suffix.Length;
-                return text[..truncateLength] + suffix;
+                return SafeSliceLeft(text, truncateLength) + suffix;
             }
 
             /// <summary>
@@ -330,43 +331,33 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Returns a specified number of characters from the left of a string
+            /// Returns at most <paramref name="length"/> UTF-16 code units from the start of a string without splitting Unicode grapheme clusters.
             /// </summary>
-            /// <param name="length">The number of characters to return</param>
+            /// <param name="length">The maximum number of UTF-16 code units to return</param>
             /// <returns>The leftmost characters</returns>
             public string Left(int length)
             {
-                if (string.IsNullOrEmpty(text))
+                if (string.IsNullOrEmpty(text) || length <= 0)
                 {
                     return string.Empty;
                 }
 
-                if (length <= 0)
-                {
-                    return string.Empty;
-                }
-
-                return text.Length <= length ? text : text[..length];
+                return text.Length <= length ? text : SafeSliceLeft(text, length);
             }
 
             /// <summary>
-            /// Returns a specified number of characters from the right of a string
+            /// Returns at most <paramref name="length"/> UTF-16 code units from the end of a string without splitting Unicode grapheme clusters.
             /// </summary>
-            /// <param name="length">The number of characters to return</param>
+            /// <param name="length">The maximum number of UTF-16 code units to return</param>
             /// <returns>The rightmost characters</returns>
             public string Right(int length)
             {
-                if (string.IsNullOrEmpty(text))
+                if (string.IsNullOrEmpty(text) || length <= 0)
                 {
                     return string.Empty;
                 }
 
-                if (length <= 0)
-                {
-                    return string.Empty;
-                }
-
-                return text.Length <= length ? text : text[^length..];
+                return text.Length <= length ? text : SafeSliceRight(text, length);
             }
 
             /// <summary>
@@ -464,6 +455,72 @@ namespace Eventualist.Extensions.Strings
 
                 return Regex.Replace(text, @"\s+", "");
             }
+        }
+
+        /// <summary>
+        /// Slices from the start of <paramref name="text"/> up to <paramref name="maxUtf16Length"/> UTF-16 code units
+        /// without splitting Unicode grapheme clusters or surrogate pairs.
+        /// </summary>
+        private static string SafeSliceLeft(string text, int maxUtf16Length)
+        {
+            if (maxUtf16Length <= 0 || text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            if (text.Length <= maxUtf16Length)
+            {
+                return text;
+            }
+
+            int[] elementStarts = StringInfo.ParseCombiningCharacters(text);
+            int endIndex = 0;
+
+            for (int i = 0; i < elementStarts.Length; i++)
+            {
+                int nextEnd = (i + 1 < elementStarts.Length) ? elementStarts[i + 1] : text.Length;
+                if (nextEnd > maxUtf16Length)
+                {
+                    break;
+                }
+
+                endIndex = nextEnd;
+            }
+
+            return text[..endIndex];
+        }
+
+        /// <summary>
+        /// Slices from the end of <paramref name="text"/> up to <paramref name="maxUtf16Length"/> UTF-16 code units
+        /// without splitting Unicode grapheme clusters or surrogate pairs.
+        /// </summary>
+        private static string SafeSliceRight(string text, int maxUtf16Length)
+        {
+            if (maxUtf16Length <= 0 || text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            if (text.Length <= maxUtf16Length)
+            {
+                return text;
+            }
+
+            int[] elementStarts = StringInfo.ParseCombiningCharacters(text);
+            int startIndex = text.Length;
+
+            for (int i = elementStarts.Length - 1; i >= 0; i--)
+            {
+                int candidateStart = elementStarts[i];
+                if (text.Length - candidateStart > maxUtf16Length)
+                {
+                    break;
+                }
+
+                startIndex = candidateStart;
+            }
+
+            return text[startIndex..];
         }
 
         /// <summary>
