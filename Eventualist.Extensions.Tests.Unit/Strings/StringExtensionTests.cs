@@ -346,6 +346,9 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         [Theory]
         [InlineData("Hello", "olleH")]
         [InlineData("12345", "54321")]
+        [InlineData("e\u0301a", "ae\u0301")]
+        [InlineData("👍🏽a", "a👍🏽")]
+        [InlineData("👨‍👩‍👧‍👦!", "!👨‍👩‍👧‍👦")]
         [InlineData("", "")]
         [InlineData(null, "")]
         public void TestReverse(string? input, string expected)

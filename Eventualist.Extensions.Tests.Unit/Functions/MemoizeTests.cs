@@ -249,14 +249,16 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
         {
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
             int calls = 0;
-            using var gate = new ManualResetEventSlim(false);
+            using var entered = new ManualResetEventSlim(false);
+            using var release = new ManualResetEventSlim(false);
 
             Func<int, int> expensiveFunction = x =>
             {
                 var currentCall = Interlocked.Increment(ref calls);
                 if (currentCall > 1)
                 {
-                    gate.Wait();
+                    entered.Set();
+                    release.Wait();
                 }
                 return x * 10 + currentCall;
             };
@@ -265,24 +267,29 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
 
             // Populate initial cache entry
             Assert.Equal(51, memoized(5));
-            Assert.Equal(1, calls);
+            Assert.Equal(1, Volatile.Read(ref calls));
 
             // Expire the entry
             clock.Advance(TimeSpan.FromSeconds(11));
 
             // Launch 20 concurrent threads hitting the expired key
             const int threadCount = 20;
+            using var startBarrier = new ManualResetEventSlim(false);
             var results = new int[threadCount];
             var tasks = Enumerable.Range(0, threadCount)
-                .Select(i => Task.Run(() => results[i] = memoized(5)))
+                .Select(i => Task.Run(() =>
+                {
+                    startBarrier.Wait();
+                    results[i] = memoized(5);
+                }))
                 .ToArray();
 
-            // Allow the single recomputing thread to complete
-            Thread.Sleep(30);
-            gate.Set();
+            startBarrier.Set();
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            release.Set();
             Task.WaitAll(tasks);
 
-            Assert.Equal(2, calls);
+            Assert.Equal(2, Volatile.Read(ref calls));
             Assert.All(results, r => Assert.Equal(52, r));
         }
 
@@ -432,24 +439,38 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
         [Fact]
         public void TestThreadSafety()
         {
-            ResetCallCount();
+            int calls = 0;
+            using var entered = new ManualResetEventSlim(false);
+            using var release = new ManualResetEventSlim(false);
 
-            Func<int, int> slowFunction = x => {
-                _callCount++;
-                Thread.Sleep(50); // Slow function to increase chance of race conditions
+            Func<int, int> slowFunction = x =>
+            {
+                Interlocked.Increment(ref calls);
+                entered.Set();
+                release.Wait();
                 return x * 2;
             };
 
             var memoizedFunction = slowFunction.Memoize();
 
-            // Parallel execution of the same function with the same parameter
-            Parallel.ForEach(Enumerable.Repeat(5, 10), _ => {
-                var result = memoizedFunction(10);
-                Assert.Equal(20, result);
-            });
+            const int threadCount = 10;
+            using var startBarrier = new ManualResetEventSlim(false);
+            var tasks = Enumerable.Range(0, threadCount)
+                .Select(_ => Task.Run(() =>
+                {
+                    startBarrier.Wait();
+                    var result = memoizedFunction(10);
+                    Assert.Equal(20, result);
+                }))
+                .ToArray();
+
+            startBarrier.Set();
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            release.Set();
+            Task.WaitAll(tasks);
 
             // Should only be calculated once
-            Assert.Equal(1, _callCount);
+            Assert.Equal(1, Volatile.Read(ref calls));
         }
 
         #endregion

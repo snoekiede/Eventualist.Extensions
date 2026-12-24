@@ -40,16 +40,11 @@ For production use, please thoroughly test the library in your specific context 
   var items = new[] { "a", null, "b", null, "c" };
   var filtered = items.WhereNotNull(); // Returns ["a", "b", "c"]
   ```
-- **`ContainsAll<T>(params T[] items)`** - Determines whether the collection contains all of the specified items
+- **`ContainsAll<T>(params T[] items)`** / **`ContainsAll<T>(IEnumerable<T> items, IEqualityComparer<T>? comparer = null)`** - Determines whether the collection contains all of the specified items
   ```csharp
   var numbers = new[] { 1, 2, 3, 4, 5 };
   numbers.ContainsAll(2, 4) // Returns true
   numbers.ContainsAll(2, 6) // Returns false
-  ```
-- **`Divide<T>(int maxLength)`** - Splits a collection into sublists with a specified maximum length
-  ```csharp
-  var numbers = new[] { 1, 2, 3, 4, 5, 6, 7 };
-  var chunks = numbers.Divide(3); // Returns [[1,2,3], [4,5,6], [7]]
   ```
 
 ### Numeric Extensions

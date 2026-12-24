@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -13,6 +14,10 @@ namespace Eventualist.Extensions.Strings
     /// </summary>
     public static class StringExtensions
     {
+        private static readonly FrozenSet<string> DefaultImageExtensions = new[]
+        {
+            "png", "jpg", "jpeg", "gif", "bmp", "tiff", "webp"
+        }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         extension(string text)
         {
             /// <summary>
@@ -86,22 +91,31 @@ namespace Eventualist.Extensions.Strings
                     return false;
                 }
 
-                // Default allowed image extensions
-                var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                var extension = Path.GetExtension(text).TrimStart('.');
+                if (string.IsNullOrEmpty(extension))
                 {
-                    "png", "jpg", "jpeg", "gif", "bmp", "tiff", "webp"
-                };
-
-                // Add any additional extensions
-                foreach (var ext in additionalExtensions)
-                {
-                    allowedExtensions.Add(ext.TrimStart('.').ToLowerInvariant());
+                    return false;
                 }
 
-                // Get extension without the dot
-                var extension = Path.GetExtension(text).TrimStart('.');
+                if (DefaultImageExtensions.Contains(extension))
+                {
+                    return true;
+                }
 
-                return !string.IsNullOrEmpty(extension) && allowedExtensions.Contains(extension);
+                if (additionalExtensions is { Length: > 0 })
+                {
+                    ReadOnlySpan<char> extensionSpan = extension.AsSpan();
+                    foreach (var ext in additionalExtensions)
+                    {
+                        if (!string.IsNullOrEmpty(ext) &&
+                            ext.AsSpan().TrimStart('.').Equals(extensionSpan, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
             }
 
             /// <summary>
@@ -297,9 +311,14 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Removes text that matches HTML tags from a string
+            /// Removes text that matches simple HTML tag patterns from a string.
             /// </summary>
-            /// <returns>Plain text without HTML tags</returns>
+            /// <remarks>
+            /// This method uses a simple regular expression (<c>&lt;[^&gt;]*&gt;</c>) and is not a full HTML parser.
+            /// It does not decode HTML entities, handle malformed or nested markup, or strip script/style contents.
+            /// Do not use this method for HTML sanitization or XSS prevention; use a dedicated HTML sanitizer library instead.
+            /// </remarks>
+            /// <returns>Text with simple HTML tag patterns removed</returns>
             public string StripHtml()
             {
                 if (string.IsNullOrEmpty(text))
@@ -367,7 +386,7 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Reverses a string
+            /// Reverses a string while preserving Unicode grapheme clusters (such as emoji and combining character sequences).
             /// </summary>
             /// <returns>The reversed string</returns>
             public string Reverse()
@@ -377,9 +396,15 @@ namespace Eventualist.Extensions.Strings
                     return string.Empty;
                 }
 
-                var charArray = text.ToCharArray();
-                Array.Reverse(charArray);
-                return new string(charArray);
+                var elements = new List<string>();
+                var enumerator = StringInfo.GetTextElementEnumerator(text);
+                while (enumerator.MoveNext())
+                {
+                    elements.Add(enumerator.GetTextElement());
+                }
+
+                elements.Reverse();
+                return string.Concat(elements);
             }
 
             /// <summary>

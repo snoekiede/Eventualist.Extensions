@@ -34,7 +34,8 @@ namespace Eventualist.Extensions.Attributes
                 return new ValidationResult($"Unknown property: {OtherProperty}");
             }
 
-            if (!typeof(DateTime).IsAssignableFrom(otherPropertyInfo.PropertyType))
+            Type otherPropertyType = Nullable.GetUnderlyingType(otherPropertyInfo.PropertyType) ?? otherPropertyInfo.PropertyType;
+            if (otherPropertyType != typeof(DateTime))
             {
                 return new ValidationResult($"Property {OtherProperty} is not a DateTime type");
             }

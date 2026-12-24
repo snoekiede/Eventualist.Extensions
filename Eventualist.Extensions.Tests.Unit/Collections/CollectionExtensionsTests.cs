@@ -302,6 +302,24 @@ namespace Eventualist.Extensions.Tests.Collections
             Assert.Throws<ArgumentNullException>(() => nullList.ContainsAll(1, 2));
         }
 
+        [Fact]
+        public void ContainsAll_WithCustomComparer_MatchesUsingComparer()
+        {
+            var words = new[] { "Apple", "Banana", "Cherry" };
+
+            Assert.True(words.ContainsAll(new[] { "apple", "CHERRY" }, StringComparer.OrdinalIgnoreCase));
+            Assert.False(words.ContainsAll(new[] { "apple", "CHERRY" }, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public void ContainsAll_WithHashSetReceiver_UsesExistingSet()
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Alpha", "Beta" };
+
+            Assert.True(set.ContainsAll(new[] { "alpha", "BETA" }, StringComparer.OrdinalIgnoreCase));
+            Assert.False(set.ContainsAll(new[] { "alpha", "gamma" }, StringComparer.OrdinalIgnoreCase));
+        }
+
         #endregion
         
         private class Person

@@ -35,11 +35,6 @@ For production use, please thoroughly test the library in your specific context 
 ### Collection Extensions
 - **`IsEmpty<T>()`** - Returns true if the collection is empty
 - **`IsNotEmpty<T>()`** - Returns true if the collection contains any elements
-- **`Divide<T>(int maxLength)`** - Splits a collection into sublists with a specified maximum length
-  ```csharp
-  var numbers = new[] { 1, 2, 3, 4, 5, 6, 7 };
-  var chunks = numbers.Divide(3); // Returns [[1,2,3], [4,5,6], [7]]
-  ```
 
 ### String Extensions
 - **`Titleize()`** - Converts a string to title case

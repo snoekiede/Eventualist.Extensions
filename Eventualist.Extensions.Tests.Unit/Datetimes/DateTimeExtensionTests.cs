@@ -150,6 +150,20 @@ namespace Eventualist.Extensions.Tests.Unit.Datetimes
             Assert.Equal(0, result.Second);
         }
 
+        [Theory]
+        [InlineData(DateTimeKind.Utc)]
+        [InlineData(DateTimeKind.Local)]
+        [InlineData(DateTimeKind.Unspecified)]
+        public void TestStartOfMonth_PreservesDateTimeKind(DateTimeKind kind)
+        {
+            var date = new DateTime(2026, 6, 15, 14, 30, 0, kind);
+            var start = date.StartOfMonth();
+            var end = date.EndOfMonth();
+
+            Assert.Equal(kind, start.Kind);
+            Assert.Equal(kind, end.Kind);
+        }
+
         [Fact]
         public void TestEndOfMonth()
         {
@@ -362,6 +376,38 @@ namespace Eventualist.Extensions.Tests.Unit.Datetimes
             
             // Assert
             Assert.Contains("in 2 hours", result);
+        }
+
+        private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+        {
+            public override DateTimeOffset GetUtcNow() => utcNow;
+        }
+
+        [Fact]
+        public void ToRelativeTime_WithLocalizedLabels_UsesCustomLabels()
+        {
+            var dutch = new RelativeTimeLabels(
+                JustNow: "zojuist",
+                Hour: "uur",
+                Hours: "uur",
+                PastFormat: "{0} geleden",
+                FutureFormat: "over {0}");
+
+            var referenceDate = new DateTime(2024, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+            Assert.Equal("zojuist", referenceDate.AddSeconds(-10).ToRelativeTime(referenceDate, dutch));
+            Assert.Equal("2 uur geleden", referenceDate.AddHours(-2).ToRelativeTime(referenceDate, dutch));
+            Assert.Equal("over 3 uur", referenceDate.AddHours(3).ToRelativeTime(referenceDate, dutch));
+        }
+
+        [Fact]
+        public void ToRelativeTime_WithTimeProviderAndUtcDate_UsesUtcClock()
+        {
+            var now = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+            var clock = new FixedTimeProvider(now);
+            var pastUtc = now.UtcDateTime.AddMinutes(-15);
+
+            Assert.Equal("15 minutes ago", pastUtc.ToRelativeTime(timeProvider: clock));
         }
 
         #endregion

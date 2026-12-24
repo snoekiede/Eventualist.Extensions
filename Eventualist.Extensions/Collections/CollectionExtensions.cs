@@ -63,33 +63,7 @@ namespace Eventualist.Extensions.Collections
             }
 
             /// <summary>
-            /// Divides a collection into groups of the specified maximum size
-            /// </summary>
-            /// <param name="groupSize">The maximum size of each group</param>
-            /// <returns>An enumerable of groups, each containing at most <paramref name="groupSize"/> elements</returns>
-            /// <exception cref="ArgumentNullException">Thrown when collection is null</exception>
-            /// <exception cref="ArgumentOutOfRangeException">Thrown when groupSize is less than 1</exception>
-            [Obsolete("This method is obsolete. Use the built-in Chunk method available in .NET 6 and later.")]
-            public IEnumerable<IEnumerable<T>> Divide(int groupSize = 3)
-            {
-                ArgumentNullException.ThrowIfNull(collection);
-
-                if (groupSize < 1)
-                {
-                    throw new ArgumentOutOfRangeException(nameof(groupSize), "Group size must be at least 1");
-                }
-
-#if NET6_0_OR_GREATER
-                // Use built-in Chunk method if available
-                return collection.Chunk(groupSize);
-#else
-            // Manual implementation for older frameworks
-            return DivideImplementation(collection, groupSize);
-#endif
-            }
-
-            /// <summary>
-            /// Determines whether the collection contains all of the specified items
+            /// Determines whether the collection contains all of the specified items.
             /// </summary>
             /// <param name="items">The items to check for</param>
             /// <returns>True if all items are present, otherwise false</returns>
@@ -103,11 +77,55 @@ namespace Eventualist.Extensions.Collections
             /// </example>
             public bool ContainsAll(params T[] items)
             {
+                return collection.ContainsAll((IEnumerable<T>)items, comparer: null);
+            }
+
+            /// <summary>
+            /// Determines whether the collection contains all of the specified items using an optional equality comparer.
+            /// </summary>
+            /// <param name="items">The items to check for</param>
+            /// <param name="comparer">Optional equality comparer for matching elements</param>
+            /// <returns>True if all items are present, otherwise false</returns>
+            /// <exception cref="ArgumentNullException">Thrown when collection or items is null</exception>
+            public bool ContainsAll(IEnumerable<T> items, IEqualityComparer<T>? comparer = null)
+            {
                 ArgumentNullException.ThrowIfNull(collection);
                 ArgumentNullException.ThrowIfNull(items);
 
-                var collectionSet = collection.ToHashSet();
-                return items.All(collectionSet.Contains);
+                if (items is ICollection<T> itemCollection && itemCollection.Count == 0)
+                {
+                    return true;
+                }
+
+                var effectiveComparer = comparer ?? EqualityComparer<T>.Default;
+                if (collection is HashSet<T> hashSet && Equals(hashSet.Comparer, effectiveComparer))
+                {
+                    foreach (var item in items)
+                    {
+                        if (!hashSet.Contains(item))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                }
+
+                var remaining = new HashSet<T>(items, effectiveComparer);
+                if (remaining.Count == 0)
+                {
+                    return true;
+                }
+
+                foreach (var element in collection)
+                {
+                    if (remaining.Remove(element) && remaining.Count == 0)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
         }
 
