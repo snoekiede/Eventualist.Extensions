@@ -13,10 +13,10 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string? nullString = null;
-            
+
             // Act
-            var result = nullString.IsNull<string>();
-            
+            var result = nullString.IsNull();
+
             // Assert
             Assert.True(result);
         }
@@ -26,10 +26,10 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string nonNullString = "hello";
-            
+
             // Act
-            var result = nonNullString.IsNull<string>();
-            
+            var result = nonNullString.IsNull();
+
             // Assert
             Assert.False(result);
         }
@@ -39,10 +39,10 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             object? nullObject = null;
-            
+
             // Act
-            var result = nullObject.IsNull<string>();
-            
+            var result = nullObject.IsNull();
+
             // Assert
             Assert.True(result);
         }
@@ -56,10 +56,10 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string? nullString = null;
-            
+
             // Act
-            var result = nullString.IsNotNull<string>();
-            
+            var result = nullString.IsNotNull();
+
             // Assert
             Assert.False(result);
         }
@@ -69,10 +69,10 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string nonNullString = "hello";
-            
+
             // Act
-            var result = nonNullString.IsNotNull<string>();
-            
+            var result = nonNullString.IsNotNull();
+
             // Assert
             Assert.True(result);
         }
@@ -82,10 +82,10 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string emptyString = "";
-            
+
             // Act
-            var result = emptyString.IsNotNull<string>();
-            
+            var result = emptyString.IsNotNull();
+
             // Assert
             Assert.True(result);
         }
@@ -99,9 +99,9 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string? nullString = null;
-            
+
             // Act & Assert
-            Assert.Throws<ArgumentNullException>(() => nullString.ThrowIfNull<string>());
+            Assert.Throws<ArgumentNullException>(() => nullString.ThrowIfNull());
         }
 
         [Fact]
@@ -109,12 +109,26 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string nonNullString = "hello";
-            
+
             // Act
-            var result = nonNullString.ThrowIfNull<string>();
-            
+            var result = nonNullString.ThrowIfNull();
+
             // Assert
             Assert.Equal(nonNullString, result);
+        }
+
+        [Fact]
+        public void ThrowIfNull_WithBoxedValueTypeAsObject_ReturnsSameNonNullInstance()
+        {
+            // Arrange
+            object value = 42;
+
+            // Act
+            var result = value.ThrowIfNull();
+
+            // Assert
+            Assert.NotNull(result);
+            Assert.Equal(42, result);
         }
 
         [Fact]
@@ -126,12 +140,12 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
             // Act & Assert
             try
             {
-                testVariable.ThrowIfNull<string>();
+                testVariable.ThrowIfNull();
                 Assert.Fail("Expected ArgumentNullException was not thrown");
             }
             catch (ArgumentNullException exception)
             {
-                Assert.Contains("testVariable", exception.ParamName);
+                Assert.Equal("testVariable", exception.ParamName);
             }
         }
 
@@ -141,11 +155,12 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
             // Arrange
             string? nullString = null;
             var customMessage = "Custom error message";
-            
+
             // Act & Assert
-            var exception = Assert.Throws<ArgumentNullException>(() => 
-                nullString.ThrowIfNull<string>(customMessage));
+            var exception = Assert.Throws<ArgumentNullException>(() =>
+                nullString.ThrowIfNull(customMessage));
             Assert.Contains(customMessage, exception.Message);
+            Assert.Equal("nullString", exception.ParamName);
         }
 
         [Fact]
@@ -153,10 +168,10 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         {
             // Arrange
             string nonNullString = "hello";
-            
+
             // Act
-            var result = nonNullString.ThrowIfNull<string>("Should not throw");
-            
+            var result = nonNullString.ThrowIfNull("Should not throw");
+
             // Assert
             Assert.Equal(nonNullString, result);
         }
@@ -165,11 +180,11 @@ namespace Eventualist.Extensions.Tests.Unit.Objects
         public void ThrowIfNull_AllowsMethodChaining()
         {
             // Arrange
-            string text = "hello";
-            
+            string? text = "hello";
+
             // Act
-            var result = text.ThrowIfNull<string>().ToUpper();
-            
+            var result = text.ThrowIfNull().ToUpperInvariant();
+
             // Assert
             Assert.Equal("HELLO", result);
         }

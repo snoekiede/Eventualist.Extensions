@@ -205,25 +205,18 @@ For production use, please thoroughly test the library in your specific context 
   - Note: Not optimized for recursive functions
 
 ### Object Extensions
-- **`IsNull<T>()`** / **`IsNotNull<T>()`** - Determines whether an object is null or not null
+- **`IsNull()`** / **`IsNotNull()`** - Determines whether an object is null or not null
   ```csharp
   string? text = null;
-  text.IsNull<string>() // Returns true
-  "hello".IsNotNull<string>() // Returns true
+  text.IsNull() // Returns true
+  "hello".IsNotNull() // Returns true
   ```
-
-  ⚠️ **Note (v5.0.2.0+)**: Due to the migration to C# 14 extension syntax, the type parameter may need to be explicitly specified in some contexts where type inference is ambiguous.
-
-- **`ThrowIfNull<T>()`** - Throws an ArgumentNullException if the object is null
+- **`ThrowIfNull()`** - Throws an ArgumentNullException if the object is null
   ```csharp
   string? text = GetText();
-  text.ThrowIfNull<string>(); // Throws if text is null, otherwise returns text
-  var upper = text.ThrowIfNull<string>().ToUpper(); // Method chaining
-  ```
-
-  ⚠️ **Note (v5.0.2.0+)**: The type parameter may need to be explicitly specified in some contexts. The method also supports an overload with a custom error message:
-  ```csharp
-  text.ThrowIfNull<string>("Text cannot be null");
+  text.ThrowIfNull(); // Throws if text is null, otherwise returns text
+  var upper = text.ThrowIfNull().ToUpperInvariant(); // Method chaining
+  text.ThrowIfNull("Text cannot be null"); // With custom error message
   ```
 
 ### ExtendedDictionary
