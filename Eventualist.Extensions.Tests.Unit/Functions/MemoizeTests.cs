@@ -186,32 +186,205 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
 
         #region MemoizeWithExpiration Tests
 
+        private sealed class FakeTimeProvider(DateTimeOffset startTime) : TimeProvider
+        {
+            private DateTimeOffset _utcNow = startTime;
+
+            public override DateTimeOffset GetUtcNow() => _utcNow;
+
+            public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
+        }
+
         [Fact]
         public void TestMemoizeWithExpiration()
         {
             ResetCallCount();
 
+            var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
             Func<int, int> testFunction = OneParam;
-            var shortExpiration = TimeSpan.FromMilliseconds(50);
-            var memoizedFunction = testFunction.MemoizeWithExpiration(shortExpiration);
+            var expiration = TimeSpan.FromMinutes(5);
+            var memoizedFunction = testFunction.MemoizeWithExpiration(expiration, timeProvider: clock);
 
             // First call
             var result1 = memoizedFunction(5);
             Assert.Equal(47, result1);
             Assert.Equal(1, _callCount);
 
-            // Immediate second call should use cache
+            // Call before expiration should use cache
+            clock.Advance(TimeSpan.FromMinutes(4));
             var result2 = memoizedFunction(5);
             Assert.Equal(47, result2);
             Assert.Equal(1, _callCount);
 
-            // Wait for cache to expire
-            Thread.Sleep(100);
-
-            // Call after expiration should recalculate
+            // Call at/after expiration should recalculate
+            clock.Advance(TimeSpan.FromMinutes(1));
             var result3 = memoizedFunction(5);
             Assert.Equal(47, result3);
             Assert.Equal(2, _callCount);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        [InlineData(-1000)]
+        public void TestMemoizeWithExpiration_NonPositiveExpiration_ThrowsArgumentOutOfRangeException(int milliseconds)
+        {
+            Func<int, int> testFunction = OneParam;
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                testFunction.MemoizeWithExpiration(TimeSpan.FromMilliseconds(milliseconds)));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-5)]
+        public void TestMemoizeWithExpiration_NonPositiveMaxCacheSize_ThrowsArgumentOutOfRangeException(int maxCacheSize)
+        {
+            Func<int, int> testFunction = OneParam;
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                testFunction.MemoizeWithExpiration(TimeSpan.FromSeconds(10), maxCacheSize: maxCacheSize));
+        }
+
+        [Fact]
+        public void TestMemoizeWithExpiration_ConcurrentExpiredRecomputation_ExecutesOnlyOnce()
+        {
+            var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            using var gate = new ManualResetEventSlim(false);
+
+            Func<int, int> expensiveFunction = x =>
+            {
+                var currentCall = Interlocked.Increment(ref calls);
+                if (currentCall > 1)
+                {
+                    gate.Wait();
+                }
+                return x * 10 + currentCall;
+            };
+
+            var memoized = expensiveFunction.MemoizeWithExpiration(TimeSpan.FromSeconds(10), timeProvider: clock);
+
+            // Populate initial cache entry
+            Assert.Equal(51, memoized(5));
+            Assert.Equal(1, calls);
+
+            // Expire the entry
+            clock.Advance(TimeSpan.FromSeconds(11));
+
+            // Launch 20 concurrent threads hitting the expired key
+            const int threadCount = 20;
+            var results = new int[threadCount];
+            var tasks = Enumerable.Range(0, threadCount)
+                .Select(i => Task.Run(() => results[i] = memoized(5)))
+                .ToArray();
+
+            // Allow the single recomputing thread to complete
+            Thread.Sleep(30);
+            gate.Set();
+            Task.WaitAll(tasks);
+
+            Assert.Equal(2, calls);
+            Assert.All(results, r => Assert.Equal(52, r));
+        }
+
+        [Fact]
+        public void TestMemoizeWithExpiration_MaxCacheSize_EvictsOldestEntries()
+        {
+            var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+
+            Func<int, int> func = x =>
+            {
+                calls++;
+                return x * 2;
+            };
+
+            var memoized = func.MemoizeWithExpiration(
+                TimeSpan.FromMinutes(10),
+                maxCacheSize: 2,
+                timeProvider: clock);
+
+            Assert.Equal(2, memoized(1));
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(4, memoized(2));
+            clock.Advance(TimeSpan.FromSeconds(1));
+            // Touch key 1 so key 2 becomes the least recently used
+            Assert.Equal(2, memoized(1));
+            clock.Advance(TimeSpan.FromSeconds(1));
+            // Adding key 3 should evict key 2
+            Assert.Equal(6, memoized(3));
+            Assert.Equal(3, calls);
+
+            // Key 1 and 3 should still be cached
+            Assert.Equal(2, memoized(1));
+            Assert.Equal(6, memoized(3));
+            Assert.Equal(3, calls);
+
+            // Key 2 was evicted, so calling it recalculates
+            Assert.Equal(4, memoized(2));
+            Assert.Equal(4, calls);
+        }
+
+        [Fact]
+        public void TestMemoize_TransientException_IsNotCachedByDefault()
+        {
+            int attempts = 0;
+            Func<int, int> flaky = x =>
+            {
+                attempts++;
+                if (attempts == 1)
+                {
+                    throw new InvalidOperationException("Transient failure");
+                }
+                return x * 3;
+            };
+
+            var memoized = flaky.Memoize();
+
+            Assert.Throws<InvalidOperationException>(() => memoized(4));
+            Assert.Equal(12, memoized(4));
+            Assert.Equal(12, memoized(4));
+            Assert.Equal(2, attempts);
+        }
+
+        [Fact]
+        public void TestMemoize_WithCacheExceptionsTrue_CachesException()
+        {
+            int attempts = 0;
+            Func<int, int> flaky = _ =>
+            {
+                attempts++;
+                throw new InvalidOperationException("Permanent failure");
+            };
+
+            var memoized = flaky.Memoize(cacheExceptions: true);
+
+            Assert.Throws<InvalidOperationException>(() => memoized(4));
+            Assert.Throws<InvalidOperationException>(() => memoized(4));
+            Assert.Equal(1, attempts);
+        }
+
+        [Fact]
+        public void TestMemoizeWithExpiration_TransientException_IsNotCachedByDefault()
+        {
+            var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            int attempts = 0;
+
+            Func<int, int> flaky = x =>
+            {
+                attempts++;
+                if (attempts == 1)
+                {
+                    throw new InvalidOperationException("Transient failure");
+                }
+                return x * 5;
+            };
+
+            var memoized = flaky.MemoizeWithExpiration(TimeSpan.FromMinutes(5), timeProvider: clock);
+
+            Assert.Throws<InvalidOperationException>(() => memoized(2));
+            Assert.Equal(10, memoized(2));
+            Assert.Equal(10, memoized(2));
+            Assert.Equal(2, attempts);
         }
 
         #endregion

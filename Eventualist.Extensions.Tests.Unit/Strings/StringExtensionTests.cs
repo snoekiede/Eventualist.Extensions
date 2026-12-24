@@ -44,7 +44,7 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         [Fact]
         public void TestShowIfNoneWithNullString()
         {
-            var processed = ((string)null).ShowIfNone("Default");
+            var processed = ((string?)null).ShowIfNone("Default");
             Assert.Equal("Default", processed);
         }
 

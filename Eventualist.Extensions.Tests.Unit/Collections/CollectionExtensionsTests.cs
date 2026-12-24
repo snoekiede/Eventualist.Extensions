@@ -151,14 +151,52 @@ namespace Eventualist.Extensions.Tests.Collections
         public void WhereNotNull_WithMixedNullAndNonNull_FiltersOutNulls()
         {
             // Arrange
-            var items = new[] { "a", null, "b", null, "c" };
-            
+            IEnumerable<string?> items = new[] { "a", null, "b", null, "c" };
+
             // Act
-            var result = items.WhereNotNull().ToList();
-            
+            IEnumerable<string> validItems = items.WhereNotNull();
+            var result = validItems.ToList();
+
             // Assert
             Assert.Equal(3, result.Count);
             Assert.Equal(new[] { "a", "b", "c" }, result);
+        }
+
+        [Fact]
+        public void WhereNotNull_WithNullableValueTypes_FiltersAndUnwrapsValues()
+        {
+            // Arrange
+            IEnumerable<int?> items = new int?[] { 1, null, 2, null, 3 };
+
+            // Act
+            IEnumerable<int> validItems = items.WhereNotNull();
+            var result = validItems.ToList();
+
+            // Assert
+            Assert.Equal(new[] { 1, 2, 3 }, result);
+        }
+
+        [Fact]
+        public void WhereNotNull_WithAllNullValueTypes_ReturnsEmpty()
+        {
+            // Arrange
+            IEnumerable<int?> items = new int?[] { null, null };
+
+            // Act
+            var result = items.WhereNotNull().ToList();
+
+            // Assert
+            Assert.Empty(result);
+        }
+
+        [Fact]
+        public void WhereNotNull_WithNullValueTypeCollection_ThrowsArgumentNullException()
+        {
+            // Arrange
+            IEnumerable<int?> nullList = null!;
+
+            // Act & Assert
+            Assert.Throws<ArgumentNullException>(() => nullList.WhereNotNull());
         }
 
         [Fact]

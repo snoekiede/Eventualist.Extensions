@@ -13,72 +13,130 @@ namespace Eventualist.Extensions.Functions
         extension<TResult>(Func<TResult> function)
         {
             /// <summary>
-            /// Creates a memoized version of a parameterless function that caches its result
+            /// Creates a memoized version of a parameterless function that caches its result.
+            /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
-            /// <typeparam name="TResult">The return type of the function</typeparam>
+            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
-            public Func<TResult> Memoize()
+            public Func<TResult> Memoize(bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
-                // Using lazy initialization for thread safety and deferred execution
-                var lazy = new Lazy<TResult>(function, LazyThreadSafetyMode.ExecutionAndPublication);
-                return () => lazy.Value;
+                Lazy<TResult> CreateLazy() => new(function, LazyThreadSafetyMode.ExecutionAndPublication);
+                var lazy = CreateLazy();
+
+                return () =>
+                {
+                    var current = Volatile.Read(ref lazy);
+                    try
+                    {
+                        return current.Value;
+                    }
+                    catch when (!cacheExceptions)
+                    {
+                        Interlocked.CompareExchange(ref lazy, CreateLazy(), current);
+                        throw;
+                    }
+                };
             }
         }
 
-        extension<TParam, TResult>(Func<TParam, TResult> function)
+        extension<TParam, TResult>(Func<TParam, TResult> function) where TParam : notnull
         {
             /// <summary>
-            /// Creates a memoized version of a function with one parameter
+            /// Creates a memoized version of a function with one parameter.
+            /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
             /// <param name="comparer">Optional custom equality comparer for the parameter</param>
+            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
-            public Func<TParam, TResult> Memoize(IEqualityComparer<TParam>? comparer = null)
+            public Func<TParam, TResult> Memoize(
+                IEqualityComparer<TParam>? comparer = null,
+                bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
                 var cache = new ConcurrentDictionary<TParam, Lazy<TResult>>(comparer ?? EqualityComparer<TParam>.Default);
 
-                return param =>
-                {
-                    // Using GetOrAdd with Lazy<T> ensures the function is only executed once, 
-                    // even if multiple threads try to get the same key simultaneously
-                    var lazy = cache.GetOrAdd(param,
-                        key => new Lazy<TResult>(() => function(key), LazyThreadSafetyMode.ExecutionAndPublication));
-                    return lazy.Value;
-                };
+                return param => GetOrAddMemoized(cache, param, function, cacheExceptions);
             }
 
             /// <summary>
-            /// Creates a memoized function that will cache results for a limited time
+            /// Creates a thread-safe memoized function that caches results for a limited time,
+            /// deduplicating concurrent recomputations per key, evicting expired entries, and optionally bounding cache size.
             /// </summary>
-            /// <param name="expiration">The time period after which cached values expire</param>
+            /// <param name="expiration">The positive time period after which cached values expire</param>
+            /// <param name="maxCacheSize">Optional maximum number of entries to retain in the cache</param>
+            /// <param name="comparer">Optional custom equality comparer for the parameter</param>
+            /// <param name="timeProvider">Optional time provider for deterministic clock control (defaults to <see cref="TimeProvider.System"/>)</param>
+            /// <param name="cacheExceptions">Whether to cache exceptions until expiration (default: false)</param>
             /// <returns>A time-limited memoized version of the function</returns>
-            public Func<TParam, TResult> MemoizeWithExpiration(TimeSpan expiration)
+            /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
+            /// <exception cref="ArgumentOutOfRangeException">Thrown when expiration is zero or negative, or maxCacheSize is zero or negative</exception>
+            public Func<TParam, TResult> MemoizeWithExpiration(
+                TimeSpan expiration,
+                int? maxCacheSize = null,
+                IEqualityComparer<TParam>? comparer = null,
+                TimeProvider? timeProvider = null,
+                bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
-                var cache = new ConcurrentDictionary<TParam, (TResult Value, DateTime Expiration)>();
+                if (expiration <= TimeSpan.Zero)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(expiration),
+                        expiration,
+                        "Expiration must be greater than TimeSpan.Zero.");
+                }
+
+                if (maxCacheSize.HasValue && maxCacheSize.Value <= 0)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(maxCacheSize),
+                        maxCacheSize,
+                        "Maximum cache size must be greater than zero.");
+                }
+
+                var clock = timeProvider ?? TimeProvider.System;
+                var cache = new ConcurrentDictionary<TParam, ExpiringEntry<TResult>>(
+                    comparer ?? EqualityComparer<TParam>.Default);
+                int writeCount = 0;
 
                 return param =>
                 {
-                    if (cache.TryGetValue(param, out var cached) && DateTime.UtcNow < cached.Expiration)
+                    while (true)
                     {
-                        return cached.Value;
+                        var now = clock.GetUtcNow();
+
+                        if (cache.TryGetValue(param, out var existing))
+                        {
+                            if (!existing.IsExpired(now))
+                            {
+                                existing.Touch(now);
+                                return EvaluateEntry(cache, param, existing, cacheExceptions);
+                            }
+
+                            var replacement = new ExpiringEntry<TResult>(() => function(param), expiration, clock, now);
+                            if (cache.TryUpdate(param, replacement, existing))
+                            {
+                                MaybeEvict(cache, now, maxCacheSize, ref writeCount, keepKey: param, keepEntry: replacement);
+                                return EvaluateEntry(cache, param, replacement, cacheExceptions);
+                            }
+
+                            // Another thread updated or removed this key; retry.
+                            continue;
+                        }
+
+                        var newEntry = new ExpiringEntry<TResult>(() => function(param), expiration, clock, now);
+                        if (cache.TryAdd(param, newEntry))
+                        {
+                            MaybeEvict(cache, now, maxCacheSize, ref writeCount, keepKey: param, keepEntry: newEntry);
+                            return EvaluateEntry(cache, param, newEntry, cacheExceptions);
+                        }
                     }
-
-                    // Use a lock-free approach with Interlocked.CompareExchange
-                    var result = function(param);
-                    var expirationTime = DateTime.UtcNow.Add(expiration);
-                    var newValue = (result, expirationTime);
-
-                    // Add or update atomically
-                    cache.AddOrUpdate(param, newValue, (_, _) => newValue);
-
-                    return result;
                 };
             }
         }
@@ -86,48 +144,40 @@ namespace Eventualist.Extensions.Functions
         extension<TParam1, TParam2, TResult>(Func<TParam1, TParam2, TResult> function)
         {
             /// <summary>
-            /// Creates a memoized version of a function with two parameters
+            /// Creates a memoized version of a function with two parameters.
+            /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
+            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
-            public Func<TParam1, TParam2, TResult> Memoize()
+            public Func<TParam1, TParam2, TResult> Memoize(bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
                 var cache = new ConcurrentDictionary<(TParam1, TParam2), Lazy<TResult>>();
 
                 return (param1, param2) =>
-                {
-                    var key = (param1, param2);
-                    var lazy = cache.GetOrAdd(key,
-                        k => new Lazy<TResult>(() => function(k.Item1, k.Item2), LazyThreadSafetyMode.ExecutionAndPublication));
-                    return lazy.Value;
-                };
+                    GetOrAddMemoized(cache, (param1, param2), k => function(k.Item1, k.Item2), cacheExceptions);
             }
         }
 
         extension<TParam1, TParam2, TParam3, TResult>(Func<TParam1, TParam2, TParam3, TResult> function)
         {
-
             /// <summary>
-            /// Creates a memoized version of a function with three parameters
+            /// Creates a memoized version of a function with three parameters.
+            /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
+            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
-            public Func<TParam1, TParam2, TParam3, TResult> Memoize()
+            public Func<TParam1, TParam2, TParam3, TResult> Memoize(bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
                 var cache = new ConcurrentDictionary<(TParam1, TParam2, TParam3), Lazy<TResult>>();
 
                 return (param1, param2, param3) =>
-                {
-                    var key = (param1, param2, param3);
-                    var lazy = cache.GetOrAdd(key,
-                        k => new Lazy<TResult>(() => function(k.Item1, k.Item2, k.Item3),
-                            LazyThreadSafetyMode.ExecutionAndPublication));
-                    return lazy.Value;
-                };
+                    GetOrAddMemoized(cache, (param1, param2, param3), k => function(k.Item1, k.Item2, k.Item3), cacheExceptions);
             }
         }
 
@@ -135,24 +185,21 @@ namespace Eventualist.Extensions.Functions
             Func<TParam1, TParam2, TParam3, TParam4, TResult> function)
         {
             /// <summary>
-            /// Creates a memoized version of a function with four parameters
+            /// Creates a memoized version of a function with four parameters.
+            /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
+            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
-            public Func<TParam1, TParam2, TParam3, TParam4, TResult> Memoize()
+            public Func<TParam1, TParam2, TParam3, TParam4, TResult> Memoize(bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
                 var cache = new ConcurrentDictionary<(TParam1, TParam2, TParam3, TParam4), Lazy<TResult>>();
 
                 return (param1, param2, param3, param4) =>
-                {
-                    var key = (param1, param2, param3, param4);
-                    var lazy = cache.GetOrAdd(key,
-                        k => new Lazy<TResult>(() => function(k.Item1, k.Item2, k.Item3, k.Item4),
-                            LazyThreadSafetyMode.ExecutionAndPublication));
-                    return lazy.Value;
-                };
+                    GetOrAddMemoized(cache, (param1, param2, param3, param4),
+                        k => function(k.Item1, k.Item2, k.Item3, k.Item4), cacheExceptions);
             }
         }
 
@@ -160,24 +207,21 @@ namespace Eventualist.Extensions.Functions
             Func<TParam1, TParam2, TParam3, TParam4, TParam5, TResult> function)
         {
             /// <summary>
-            /// Creates a memoized version of a function with five parameters
+            /// Creates a memoized version of a function with five parameters.
+            /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
+            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
-            public Func<TParam1, TParam2, TParam3, TParam4, TParam5, TResult> Memoize()
+            public Func<TParam1, TParam2, TParam3, TParam4, TParam5, TResult> Memoize(bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
                 var cache = new ConcurrentDictionary<(TParam1, TParam2, TParam3, TParam4, TParam5), Lazy<TResult>>();
 
                 return (param1, param2, param3, param4, param5) =>
-                {
-                    var key = (param1, param2, param3, param4, param5);
-                    var lazy = cache.GetOrAdd(key,
-                        k => new Lazy<TResult>(() => function(k.Item1, k.Item2, k.Item3, k.Item4, k.Item5),
-                            LazyThreadSafetyMode.ExecutionAndPublication));
-                    return lazy.Value;
-                };
+                    GetOrAddMemoized(cache, (param1, param2, param3, param4, param5),
+                        k => function(k.Item1, k.Item2, k.Item3, k.Item4, k.Item5), cacheExceptions);
             }
         }
 
@@ -185,27 +229,23 @@ namespace Eventualist.Extensions.Functions
             Func<TParam1, TParam2, TParam3, TParam4, TParam5, TParam6, TResult> function)
         {
             /// <summary>
-            /// Creates a memoized version of a function with six parameters
+            /// Creates a memoized version of a function with six parameters.
+            /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
+            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
-            public Func<TParam1, TParam2, TParam3, TParam4, TParam5, TParam6, TResult> Memoize()
+            public Func<TParam1, TParam2, TParam3, TParam4, TParam5, TParam6, TResult> Memoize(bool cacheExceptions = false)
             {
                 ArgumentNullException.ThrowIfNull(function);
 
                 var cache = new ConcurrentDictionary<(TParam1, TParam2, TParam3, TParam4, TParam5, TParam6), Lazy<TResult>>();
 
                 return (param1, param2, param3, param4, param5, param6) =>
-                {
-                    var key = (param1, param2, param3, param4, param5, param6);
-                    var lazy = cache.GetOrAdd(key,
-                        k => new Lazy<TResult>(() => function(k.Item1, k.Item2, k.Item3, k.Item4, k.Item5, k.Item6),
-                            LazyThreadSafetyMode.ExecutionAndPublication));
-                    return lazy.Value;
-                };
+                    GetOrAddMemoized(cache, (param1, param2, param3, param4, param5, param6),
+                        k => function(k.Item1, k.Item2, k.Item3, k.Item4, k.Item5, k.Item6), cacheExceptions);
             }
         }
-
 
         extension<TParam, TIntermediate>(Func<TParam, TIntermediate> first)
         {
@@ -223,8 +263,141 @@ namespace Eventualist.Extensions.Functions
             }
         }
 
+        private static TResult GetOrAddMemoized<TKey, TResult>(
+            ConcurrentDictionary<TKey, Lazy<TResult>> cache,
+            TKey key,
+            Func<TKey, TResult> factory,
+            bool cacheExceptions) where TKey : notnull
+        {
+            var lazy = cache.GetOrAdd(
+                key,
+                k => new Lazy<TResult>(() => factory(k), LazyThreadSafetyMode.ExecutionAndPublication));
 
+            try
+            {
+                return lazy.Value;
+            }
+            catch when (!cacheExceptions)
+            {
+                cache.TryRemove(new KeyValuePair<TKey, Lazy<TResult>>(key, lazy));
+                throw;
+            }
+        }
 
+        private static TResult EvaluateEntry<TParam, TResult>(
+            ConcurrentDictionary<TParam, ExpiringEntry<TResult>> cache,
+            TParam key,
+            ExpiringEntry<TResult> entry,
+            bool cacheExceptions) where TParam : notnull
+        {
+            try
+            {
+                return entry.GetValue();
+            }
+            catch when (!cacheExceptions)
+            {
+                cache.TryRemove(new KeyValuePair<TParam, ExpiringEntry<TResult>>(key, entry));
+                throw;
+            }
+        }
 
+        private static void MaybeEvict<TParam, TResult>(
+            ConcurrentDictionary<TParam, ExpiringEntry<TResult>> cache,
+            DateTimeOffset now,
+            int? maxCacheSize,
+            ref int writeCount,
+            TParam keepKey,
+            ExpiringEntry<TResult> keepEntry) where TParam : notnull
+        {
+            const int sweepInterval = 64;
+            bool shouldSweepExpired =
+                (Interlocked.Increment(ref writeCount) % sweepInterval == 0) ||
+                (maxCacheSize.HasValue && cache.Count > maxCacheSize.Value);
+
+            if (!shouldSweepExpired)
+            {
+                return;
+            }
+
+            foreach (var pair in cache)
+            {
+                if (!ReferenceEquals(pair.Value, keepEntry) && pair.Value.IsExpired(now))
+                {
+                    cache.TryRemove(pair);
+                }
+            }
+
+            if (!maxCacheSize.HasValue)
+            {
+                return;
+            }
+
+            while (cache.Count > maxCacheSize.Value)
+            {
+                bool foundVictim = false;
+                KeyValuePair<TParam, ExpiringEntry<TResult>> victim = default;
+                long oldestTicks = long.MaxValue;
+
+                foreach (var pair in cache)
+                {
+                    if (ReferenceEquals(pair.Value, keepEntry))
+                    {
+                        continue;
+                    }
+
+                    var accessedTicks = pair.Value.LastAccessedTicks;
+                    if (accessedTicks < oldestTicks)
+                    {
+                        oldestTicks = accessedTicks;
+                        victim = pair;
+                        foundVictim = true;
+                    }
+                }
+
+                if (!foundVictim || !cache.TryRemove(victim))
+                {
+                    break;
+                }
+            }
+        }
+
+        private sealed class ExpiringEntry<TResult>
+        {
+            private readonly Lazy<TResult> _lazy;
+            private long _expiresAtTicks = long.MaxValue;
+            private long _lastAccessedTicks;
+            private volatile bool _completed;
+
+            public ExpiringEntry(
+                Func<TResult> factory,
+                TimeSpan expiration,
+                TimeProvider timeProvider,
+                DateTimeOffset createdAt)
+            {
+                _lastAccessedTicks = createdAt.UtcTicks;
+                _lazy = new Lazy<TResult>(() =>
+                {
+                    try
+                    {
+                        return factory();
+                    }
+                    finally
+                    {
+                        Volatile.Write(ref _expiresAtTicks, timeProvider.GetUtcNow().Add(expiration).UtcTicks);
+                        _completed = true;
+                    }
+                }, LazyThreadSafetyMode.ExecutionAndPublication);
+            }
+
+            public long LastAccessedTicks => Volatile.Read(ref _lastAccessedTicks);
+
+            public bool IsExpired(DateTimeOffset now) =>
+                _completed && now.UtcTicks >= Volatile.Read(ref _expiresAtTicks);
+
+            public void Touch(DateTimeOffset now) =>
+                Volatile.Write(ref _lastAccessedTicks, now.UtcTicks);
+
+            public TResult GetValue() => _lazy.Value;
+        }
     }
 }

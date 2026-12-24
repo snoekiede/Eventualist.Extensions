@@ -89,23 +89,6 @@ namespace Eventualist.Extensions.Collections
             }
 
             /// <summary>
-            /// Filters null values out of a collection
-            /// </summary>
-            /// <returns>An enumerable containing the non-null elements from the collection</returns>
-            /// <exception cref="ArgumentNullException">Thrown when collection is null</exception>
-            /// <example>
-            /// <code>
-            /// var items = new[] { "a", null, "b", null, "c" };
-            /// var filtered = items.WhereNotNull(); // Returns ["a", "b", "c"]
-            /// </code>
-            /// </example>
-            public IEnumerable<T> WhereNotNull()
-            {
-                ArgumentNullException.ThrowIfNull(collection);
-                return collection.Where(item => item != null)!;
-            }
-
-            /// <summary>
             /// Determines whether the collection contains all of the specified items
             /// </summary>
             /// <param name="items">The items to check for</param>
@@ -127,12 +110,67 @@ namespace Eventualist.Extensions.Collections
                 return items.All(collectionSet.Contains);
             }
         }
+
+        extension<T>(IEnumerable<T?> collection) where T : class
+        {
+            /// <summary>
+            /// Filters null values out of a collection of nullable reference types
+            /// </summary>
+            /// <returns>An enumerable containing only the non-null elements from the collection</returns>
+            /// <exception cref="ArgumentNullException">Thrown when collection is null</exception>
+            /// <example>
+            /// <code>
+            /// IEnumerable&lt;string?&gt; items = new[] { "a", null, "b", null, "c" };
+            /// IEnumerable&lt;string&gt; filtered = items.WhereNotNull(); // Returns ["a", "b", "c"]
+            /// </code>
+            /// </example>
+            public IEnumerable<T> WhereNotNull()
+            {
+                ArgumentNullException.ThrowIfNull(collection);
+                return FilterNotNull(collection);
+            }
+        }
+
+        extension<T>(IEnumerable<T?> collection) where T : struct
+        {
+            /// <summary>
+            /// Filters null values out of a collection of nullable value types
+            /// </summary>
+            /// <returns>An enumerable containing the unwrapped non-null values from the collection</returns>
+            /// <exception cref="ArgumentNullException">Thrown when collection is null</exception>
+            /// <example>
+            /// <code>
+            /// IEnumerable&lt;int?&gt; items = new int?[] { 1, null, 2, null, 3 };
+            /// IEnumerable&lt;int&gt; filtered = items.WhereNotNull(); // Returns [1, 2, 3]
+            /// </code>
+            /// </example>
+            public IEnumerable<T> WhereNotNull()
+            {
+                ArgumentNullException.ThrowIfNull(collection);
+                return FilterNotNullValues(collection);
+            }
+        }
+
+        private static IEnumerable<T> FilterNotNull<T>(IEnumerable<T?> collection) where T : class
+        {
+            foreach (var item in collection)
+            {
+                if (item is not null)
+                {
+                    yield return item;
+                }
+            }
+        }
+
+        private static IEnumerable<T> FilterNotNullValues<T>(IEnumerable<T?> collection) where T : struct
+        {
+            foreach (var item in collection)
+            {
+                if (item.HasValue)
+                {
+                    yield return item.Value;
+                }
+            }
+        }
     }
-        
-
-
-
-
-
-
 }
