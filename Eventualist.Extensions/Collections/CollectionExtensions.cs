@@ -17,6 +17,7 @@ namespace Eventualist.Extensions.Collections
             /// </summary>
             /// <returns>True if empty, false otherwise</returns>
             /// <exception cref="ArgumentNullException">Thrown when collection is null</exception>
+            [Obsolete("Use !collection.Any() instead.")]
             public bool IsEmpty()
             {
                 ArgumentNullException.ThrowIfNull(collection);
@@ -29,6 +30,7 @@ namespace Eventualist.Extensions.Collections
             /// <typeparam name="T">The type of the collection elements</typeparam>
             /// <returns>True if not empty, false otherwise</returns>
             /// <exception cref="ArgumentNullException">Thrown when collection is null</exception>
+            [Obsolete("Use collection.Any() instead.")]
             public bool IsNotEmpty()
             {
                 ArgumentNullException.ThrowIfNull(collection);
@@ -60,6 +62,26 @@ namespace Eventualist.Extensions.Collections
                 }
 
                 return string.Join(separator, orderedList);
+            }
+
+            /// <summary>
+            /// Divides a collection into groups of the specified maximum size
+            /// </summary>
+            /// <param name="groupSize">The maximum size of each group</param>
+            /// <returns>An enumerable of groups, each containing at most <paramref name="groupSize"/> elements</returns>
+            /// <exception cref="ArgumentNullException">Thrown when collection is null</exception>
+            /// <exception cref="ArgumentOutOfRangeException">Thrown when groupSize is less than 1</exception>
+            [Obsolete("Use Enumerable.Chunk() instead.")]
+            public IEnumerable<IEnumerable<T>> Divide(int groupSize = 3)
+            {
+                ArgumentNullException.ThrowIfNull(collection);
+
+                if (groupSize < 1)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(groupSize), "Group size must be at least 1");
+                }
+
+                return collection.Chunk(groupSize);
             }
 
             /// <summary>

@@ -20,6 +20,7 @@ namespace Eventualist.Extensions.Numerics
             /// 5.IsEven() // Returns false
             /// </code>
             /// </example>
+            [Obsolete("Use int.IsEvenInteger() instead.")]
             public bool IsEven()
             {
                 return number % 2 == 0;
@@ -70,6 +71,7 @@ namespace Eventualist.Extensions.Numerics
             /// 5.Clamp(0, 10) // Returns 5
             /// </code>
             /// </example>
+            [Obsolete("Use Math.Clamp() instead.")]
             public int Clamp(int min, int max)
             {
                 if (min > max)
@@ -125,6 +127,7 @@ namespace Eventualist.Extensions.Numerics
             /// Determines whether the number is even
             /// </summary>
             /// <returns>True if the number is even, otherwise false</returns>
+            [Obsolete("Use long.IsEvenInteger() instead.")]
             public bool IsEven()
             {
                 return number % 2 == 0;
@@ -156,6 +159,7 @@ namespace Eventualist.Extensions.Numerics
             /// <param name="min">The minimum value</param>
             /// <param name="max">The maximum value</param>
             /// <returns>The clamped value</returns>
+            [Obsolete("Use Math.Clamp() instead.")]
             public long Clamp(long min, long max)
             {
                 if (min > max)
@@ -186,6 +190,7 @@ namespace Eventualist.Extensions.Numerics
             /// <param name="min">The minimum value</param>
             /// <param name="max">The maximum value</param>
             /// <returns>The clamped value</returns>
+            [Obsolete("Use Math.Clamp() instead.")]
             public double Clamp(double min, double max)
             {
                 if (min > max)
@@ -216,6 +221,7 @@ namespace Eventualist.Extensions.Numerics
             /// <param name="min">The minimum value</param>
             /// <param name="max">The maximum value</param>
             /// <returns>The clamped value</returns>
+            [Obsolete("Use Math.Clamp() instead.")]
             public decimal Clamp(decimal min, decimal max)
             {
                 if (min > max)

@@ -146,6 +146,7 @@ namespace Eventualist.Extensions.Collections
         /// <param name="defaultValue">The default value to return if the key is not found</param>
         /// <returns>The value associated with the key, or defaultValue if the key is not found</returns>
         /// <exception cref="ArgumentNullException">Thrown when key is null</exception>
+        [Obsolete("Use CollectionExtensions.GetValueOrDefault() from System.Collections.Generic instead.")]
         public TValue GetValueOrDefault(TKey key, TValue defaultValue)
         {
             return _dictionary.TryGetValue(key, out TValue? value) ? value : defaultValue;
@@ -157,9 +158,10 @@ namespace Eventualist.Extensions.Collections
         /// <param name="key">The key of the value to get</param>
         /// <returns>The value associated with the key, or default(TValue) if the key is not found</returns>
         /// <exception cref="ArgumentNullException">Thrown when key is null</exception>
+        [Obsolete("Use CollectionExtensions.GetValueOrDefault() from System.Collections.Generic instead.")]
         public TValue GetValueOrDefault(TKey key)
         {
-            return GetValueOrDefault(key, default!);
+            return _dictionary.TryGetValue(key, out TValue? value) ? value : default!;
         }
 
         /// <summary>

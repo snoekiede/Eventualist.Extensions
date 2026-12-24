@@ -21,6 +21,7 @@ namespace Eventualist.Extensions.Objects
             /// "hello".IsNull() // Returns false
             /// </code>
             /// </example>
+            [Obsolete("Use 'value is null' instead.")]
             public bool IsNull()
             {
                 return value is null;
@@ -37,6 +38,7 @@ namespace Eventualist.Extensions.Objects
             /// ((string?)null).IsNotNull() // Returns false
             /// </code>
             /// </example>
+            [Obsolete("Use 'value is not null' instead.")]
             public bool IsNotNull()
             {
                 return value is not null;
