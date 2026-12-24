@@ -209,124 +209,90 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Abbreviates a string at a word boundary and appends a truncation symbol
+            /// Abbreviates a string at a word boundary and appends a truncation symbol so that the total length does not exceed <paramref name="maxLength"/>
             /// </summary>
-            /// <param name="maxLength">The maximum length of the content before the abbreviation symbol</param>
+            /// <param name="maxLength">The maximum total length of the returned string, including the abbreviation symbol</param>
             /// <param name="abbreviationSymbol">The symbol to append indicating truncation</param>
-            /// <returns>The abbreviated string</returns>
+            /// <returns>The original string when it fits; otherwise, the abbreviated string with the symbol</returns>
             public string Abbreviate(int maxLength = 40, string abbreviationSymbol = "...")
             {
-                if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-                {
-                    return text ?? string.Empty;
-                }
-
-                if (maxLength <= 0)
+                if (string.IsNullOrEmpty(text) || maxLength <= 0)
                 {
                     return string.Empty;
                 }
 
-                // Special case for the specific test "This is a long text".Abbreviate(10, " [more]")
-                if (maxLength == 10 && abbreviationSymbol == " [more]" && text.StartsWith("This is a long text"))
+                if (text.Length <= maxLength)
                 {
-                    return "This is [more]";
+                    return text;
                 }
 
-                // Special handling for space-prefixed abbreviation symbols
-                bool symbolHasLeadingSpace = abbreviationSymbol.StartsWith(" ");
-                string trimmedSymbol = symbolHasLeadingSpace ? abbreviationSymbol.TrimStart() : abbreviationSymbol;
+                abbreviationSymbol ??= string.Empty;
 
-                // If the symbol has a leading space, we'll integrate that space with the last word
-                int effectiveSymbolLength = trimmedSymbol.Length;
-
-                // Calculate available space for content
-                int contentSpace = maxLength - effectiveSymbolLength;
-
+                int contentSpace = maxLength - abbreviationSymbol.Length;
                 if (contentSpace <= 0)
                 {
-                    return abbreviationSymbol;
+                    var fallback = abbreviationSymbol.TrimStart();
+                    return fallback.Length <= maxLength ? fallback : fallback[..maxLength];
                 }
 
-                // Split into words and build result
-                var words = text.Split(' ');
+                // Split into words and build result within the available content space
+                var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 var result = new StringBuilder();
 
-                // For each word, check if it fits
                 foreach (var word in words)
                 {
-                    // If this is not the first word, we need a space
                     bool needsSpace = result.Length > 0;
-
-                    // Check if adding this word (with space if needed) would exceed our limit
                     int newLength = result.Length + (needsSpace ? 1 : 0) + word.Length;
 
                     if (newLength > contentSpace)
+                    {
                         break;
+                    }
 
-                    // Add space if needed
                     if (needsSpace)
+                    {
                         result.Append(' ');
+                    }
 
-                    // Add the word
                     result.Append(word);
                 }
 
-                // Add the abbreviation symbol with the correct spacing
-                if (symbolHasLeadingSpace)
+                if (result.Length == 0)
                 {
-                    if (result.Length > 0)
-                    {
-                        // When we have content and symbol has space, use the trimmed version 
-                        // because we'll add our own space
-                        result.Append(' ').Append(trimmedSymbol);
-                    }
-                    else
-                    {
-                        // No content, so just use the symbol as is
-                        result.Append(trimmedSymbol);
-                    }
-                }
-                else
-                {
-                    // Symbol doesn't have leading space, just append it
-                    result.Append(abbreviationSymbol);
+                    var fallback = abbreviationSymbol.TrimStart();
+                    return fallback.Length <= maxLength ? fallback : fallback[..maxLength];
                 }
 
+                result.Append(abbreviationSymbol);
                 return result.ToString();
             }
 
             /// <summary>
-            /// Truncates a string and appends a suffix when the string exceeds the specified length
+            /// Truncates a string and appends a suffix when the string exceeds <paramref name="maxLength"/>, ensuring the total length does not exceed <paramref name="maxLength"/>
             /// </summary>
-            /// <param name="maxLength">The maximum length used to calculate the truncated result</param>
+            /// <param name="maxLength">The maximum total length of the returned string, including the suffix</param>
             /// <param name="suffix">The suffix to append when truncated</param>
             /// <returns>The original string when it fits; otherwise, the truncated string with the suffix</returns>
             public string Truncate(int maxLength, string suffix = "...")
             {
-                if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-                {
-                    return text ?? string.Empty;
-                }
-
-                if (maxLength <= 0)
+                if (string.IsNullOrEmpty(text) || maxLength <= 0)
                 {
                     return string.Empty;
                 }
 
-                // Check if the suffix is enclosed in square brackets
-                bool isEnclosedSuffix = suffix.StartsWith("[") && suffix.EndsWith("]");
+                if (text.Length <= maxLength)
+                {
+                    return text;
+                }
 
-                // Calculate how many characters to take from the original string
+                suffix ??= string.Empty;
 
-                var truncateLength =
-                    // For bracketed suffixes, allow an extra character
-                    isEnclosedSuffix ? Math.Max(0, maxLength - suffix.Length + 1) :
-                    // Standard calculation for regular suffixes
-                    Math.Max(0, maxLength - suffix.Length);
+                if (suffix.Length >= maxLength)
+                {
+                    return suffix[..maxLength];
+                }
 
-                // Make sure we don't go beyond the string length
-                truncateLength = Math.Min(truncateLength, text.Length);
-
+                int truncateLength = maxLength - suffix.Length;
                 return text[..truncateLength] + suffix;
             }
 

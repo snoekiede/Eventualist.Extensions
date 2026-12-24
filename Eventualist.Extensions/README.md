@@ -104,7 +104,7 @@ For production use, please thoroughly test the library in your specific context 
 - **`Truncate(int maxLength, string suffix = "...")`** - Truncates a string to a maximum length
   ```csharp
   "Hello World".Truncate(8) // Returns "Hello..."
-  "Hello World".Truncate(8, "[more]") // Returns "Hel[more]"
+  "Hello World".Truncate(8, "[more]") // Returns "He[more]"
   ```
 - **`StripHtml()`** - Removes HTML tags from a string
   ```csharp
