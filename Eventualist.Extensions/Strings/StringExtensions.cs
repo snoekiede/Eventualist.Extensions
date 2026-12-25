@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -14,10 +13,10 @@ namespace Eventualist.Extensions.Strings
     /// </summary>
     public static class StringExtensions
     {
-        private static readonly FrozenSet<string> DefaultImageExtensions = new[]
-        {
+        private static readonly string[] DefaultImageExtensions =
+        [
             "png", "jpg", "jpeg", "gif", "bmp", "tiff", "webp"
-        }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        ];
         extension(string text)
         {
             /// <summary>
@@ -91,24 +90,26 @@ namespace Eventualist.Extensions.Strings
                     return false;
                 }
 
-                var extension = Path.GetExtension(text).TrimStart('.');
-                if (string.IsNullOrEmpty(extension))
+                ReadOnlySpan<char> extension = Path.GetExtension(text.AsSpan()).TrimStart('.');
+                if (extension.IsEmpty)
                 {
                     return false;
                 }
 
-                if (DefaultImageExtensions.Contains(extension))
+                foreach (var defaultExt in DefaultImageExtensions)
                 {
-                    return true;
+                    if (extension.Equals(defaultExt.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
                 }
 
                 if (additionalExtensions is { Length: > 0 })
                 {
-                    ReadOnlySpan<char> extensionSpan = extension.AsSpan();
                     foreach (var ext in additionalExtensions)
                     {
                         if (!string.IsNullOrEmpty(ext) &&
-                            ext.AsSpan().TrimStart('.').Equals(extensionSpan, StringComparison.OrdinalIgnoreCase))
+                            ext.AsSpan().TrimStart('.').Equals(extension, StringComparison.OrdinalIgnoreCase))
                         {
                             return true;
                         }

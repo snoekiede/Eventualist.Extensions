@@ -247,6 +247,7 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
         [Fact]
         public void TestMemoizeWithExpiration_ConcurrentExpiredRecomputation_ExecutesOnlyOnce()
         {
+            var timeout = TimeSpan.FromSeconds(5);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
             int calls = 0;
             using var entered = new ManualResetEventSlim(false);
@@ -258,7 +259,7 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
                 if (currentCall > 1)
                 {
                     entered.Set();
-                    release.Wait();
+                    Assert.True(release.Wait(timeout), "Timed out waiting for release gate.");
                 }
                 return x * 10 + currentCall;
             };
@@ -274,21 +275,31 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
 
             // Launch 20 concurrent threads hitting the expired key
             const int threadCount = 20;
+            using var ready = new CountdownEvent(threadCount);
             using var startBarrier = new ManualResetEventSlim(false);
             var results = new int[threadCount];
             var tasks = Enumerable.Range(0, threadCount)
                 .Select(i => Task.Run(() =>
                 {
-                    startBarrier.Wait();
+                    ready.Signal();
+                    startBarrier.Wait(timeout);
                     results[i] = memoized(5);
                 }))
                 .ToArray();
 
-            startBarrier.Set();
-            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
-            release.Set();
-            Task.WaitAll(tasks);
+            try
+            {
+                Assert.True(ready.Wait(timeout), "Timed out waiting for worker threads to start.");
+                startBarrier.Set();
+                Assert.True(entered.Wait(timeout), "Timed out waiting for recomputation to start.");
+            }
+            finally
+            {
+                startBarrier.Set();
+                release.Set();
+            }
 
+            Assert.True(Task.WaitAll(tasks, timeout), "Timed out waiting for concurrent tasks to finish.");
             Assert.Equal(2, Volatile.Read(ref calls));
             Assert.All(results, r => Assert.Equal(52, r));
         }
@@ -397,12 +408,14 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
         [Fact]
         public void TestMemoizeWithExpiration_EvictionDoesNotBreakSingleFlightForInFlightKey_AndTrimsOnCompletion()
         {
+            var timeout = TimeSpan.FromSeconds(5);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
             int key1Calls = 0;
             int key2Calls = 0;
 
             using var key1Entered = new ManualResetEventSlim(false);
             using var key1Release = new ManualResetEventSlim(false);
+            using var threadCEntering = new ManualResetEventSlim(false);
 
             Func<int, int> func = key =>
             {
@@ -410,7 +423,7 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
                 {
                     Interlocked.Increment(ref key1Calls);
                     key1Entered.Set();
-                    key1Release.Wait();
+                    Assert.True(key1Release.Wait(timeout), "Timed out waiting for key 1 release gate.");
                     return 100;
                 }
 
@@ -423,25 +436,56 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
                 maxCacheSize: 1,
                 timeProvider: clock);
 
-            // Step 1: Thread A starts computing key 1 and blocks in-flight
-            var threadA = Task.Run(() => memoized(1));
-            Assert.True(key1Entered.Wait(TimeSpan.FromSeconds(5)));
+            Task<int>? threadA = null;
+            Thread? threadCThread = null;
+            int threadCResult = 0;
 
-            // Step 2-3: Thread B requests key 2 while key 1 is still in-flight (must not evict key 1)
-            clock.Advance(TimeSpan.FromSeconds(1));
-            Assert.Equal(200, memoized(2));
-            Assert.Equal(1, Volatile.Read(ref key2Calls));
+            try
+            {
+                // Step 1: Thread A starts computing key 1 and blocks in-flight
+                threadA = Task.Run(() => memoized(1));
+                Assert.True(key1Entered.Wait(timeout), "Timed out waiting for Thread A to enter key 1 computation.");
 
-            // Step 4: Thread C requests key 1 while Thread A is still computing (must join Thread A, not recompute)
-            var threadC = Task.Run(() => memoized(1));
+                // Step 2-3: Thread B requests key 2 while key 1 is still in-flight (must not evict key 1)
+                clock.Advance(TimeSpan.FromSeconds(1));
+                Assert.Equal(200, memoized(2));
+                Assert.Equal(1, Volatile.Read(ref key2Calls));
 
-            // Step 5-6: Release Thread A; both Thread A and Thread C receive 100 from the single computation
-            key1Release.Set();
-            Task.WaitAll(threadA, threadC);
+                // Step 4: Thread C starts and enters memoized(1) while Thread A is still blocked in-flight
+                threadCThread = new Thread(() =>
+                {
+                    threadCEntering.Set();
+                    threadCResult = memoized(1);
+                })
+                {
+                    IsBackground = true
+                };
 
-            Assert.Equal(100, threadA.Result);
-            Assert.Equal(100, threadC.Result);
-            Assert.Equal(1, Volatile.Read(ref key1Calls));
+                threadCThread.Start();
+                Assert.True(threadCEntering.Wait(timeout), "Timed out waiting for Thread C to start.");
+
+                // Wait until Thread C is blocked waiting on Thread A's in-flight Lazy<T>
+                bool threadCBlocked = SpinWait.SpinUntil(
+                    () => (threadCThread.ThreadState & ThreadState.WaitSleepJoin) != 0,
+                    timeout);
+                Assert.True(threadCBlocked, "Expected Thread C to block waiting on Thread A's in-flight computation.");
+                Assert.Equal(1, Volatile.Read(ref key1Calls));
+
+                // Step 5-6: Release Thread A; both Thread A and Thread C receive 100 from the single computation
+                key1Release.Set();
+                Assert.True(threadA.Wait(timeout), "Timed out waiting for Thread A.");
+                Assert.True(threadCThread.Join(timeout), "Timed out waiting for Thread C.");
+
+                Assert.Equal(100, threadA.Result);
+                Assert.Equal(100, threadCResult);
+                Assert.Equal(1, Volatile.Read(ref key1Calls));
+            }
+            finally
+            {
+                key1Release.Set();
+                threadA?.Wait(timeout);
+                threadCThread?.Join(timeout);
+            }
 
             // Post-completion eviction should have trimmed cache back down to maxCacheSize = 1
             // (key 1 completed last, so key 2 was evicted and calling key 2 recomputes)
@@ -497,6 +541,7 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
         [Fact]
         public void TestThreadSafety()
         {
+            var timeout = TimeSpan.FromSeconds(5);
             int calls = 0;
             using var entered = new ManualResetEventSlim(false);
             using var release = new ManualResetEventSlim(false);
@@ -505,27 +550,38 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
             {
                 Interlocked.Increment(ref calls);
                 entered.Set();
-                release.Wait();
+                Assert.True(release.Wait(timeout), "Timed out waiting for release gate.");
                 return x * 2;
             };
 
             var memoizedFunction = slowFunction.Memoize();
 
             const int threadCount = 10;
+            using var ready = new CountdownEvent(threadCount);
             using var startBarrier = new ManualResetEventSlim(false);
             var tasks = Enumerable.Range(0, threadCount)
                 .Select(_ => Task.Run(() =>
                 {
-                    startBarrier.Wait();
+                    ready.Signal();
+                    startBarrier.Wait(timeout);
                     var result = memoizedFunction(10);
                     Assert.Equal(20, result);
                 }))
                 .ToArray();
 
-            startBarrier.Set();
-            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
-            release.Set();
-            Task.WaitAll(tasks);
+            try
+            {
+                Assert.True(ready.Wait(timeout), "Timed out waiting for worker threads to start.");
+                startBarrier.Set();
+                Assert.True(entered.Wait(timeout), "Timed out waiting for computation to start.");
+            }
+            finally
+            {
+                startBarrier.Set();
+                release.Set();
+            }
+
+            Assert.True(Task.WaitAll(tasks, timeout), "Timed out waiting for concurrent tasks to finish.");
 
             // Should only be calculated once
             Assert.Equal(1, Volatile.Read(ref calls));

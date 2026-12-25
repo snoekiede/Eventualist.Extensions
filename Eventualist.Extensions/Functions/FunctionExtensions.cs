@@ -16,7 +16,12 @@ namespace Eventualist.Extensions.Functions
             /// Creates a memoized version of a parameterless function that caches its result.
             /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
-            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
+            /// <remarks>
+            /// When memoizing an asynchronous delegate (e.g., <c>Func&lt;Task&lt;T&gt;&gt;</c>), the returned <c>Task</c> instance is cached synchronously.
+            /// Faulted or canceled tasks remain cached even when <paramref name="cacheExceptions"/> is <see langword="false"/>, because the delegate itself
+            /// returned the task without throwing synchronously. Avoid memoizing <c>ValueTask&lt;T&gt;</c>, as it must not be awaited multiple times.
+            /// </remarks>
+            /// <param name="cacheExceptions">Whether to cache synchronous exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
             public Func<TResult> Memoize(bool cacheExceptions = false)
@@ -48,8 +53,13 @@ namespace Eventualist.Extensions.Functions
             /// Creates a memoized version of a function with one parameter.
             /// By default, exceptions are not cached so transient failures are retried on subsequent calls.
             /// </summary>
+            /// <remarks>
+            /// When memoizing an asynchronous delegate (e.g., <c>Func&lt;TParam, Task&lt;T&gt;&gt;</c>), the returned <c>Task</c> instance is cached synchronously.
+            /// Faulted or canceled tasks remain cached even when <paramref name="cacheExceptions"/> is <see langword="false"/>, because the delegate itself
+            /// returned the task without throwing synchronously. Avoid memoizing <c>ValueTask&lt;T&gt;</c>, as it must not be awaited multiple times.
+            /// </remarks>
             /// <param name="comparer">Optional custom equality comparer for the parameter</param>
-            /// <param name="cacheExceptions">Whether to cache exceptions thrown by the function (default: false)</param>
+            /// <param name="cacheExceptions">Whether to cache synchronous exceptions thrown by the function (default: false)</param>
             /// <returns>A memoized version of the function</returns>
             /// <exception cref="ArgumentNullException">Thrown when function is null</exception>
             public Func<TParam, TResult> Memoize(
@@ -73,6 +83,12 @@ namespace Eventualist.Extensions.Functions
             /// in O(n) time. When <paramref name="maxCacheSize"/> is exceeded, eviction uses approximate LRU ordering based on
             /// last-accessed timestamps (approximate under concurrency or identical timestamps) and never evicts in-flight
             /// computations. For very large, high-churn caches, prefer a dedicated cache such as <c>MemoryCache</c>.
+            /// <para>
+            /// When memoizing an asynchronous delegate (e.g., <c>Func&lt;TParam, Task&lt;T&gt;&gt;</c>), the returned <c>Task</c> instance is cached synchronously:
+            /// faulted or canceled tasks remain cached until expiration even when <paramref name="cacheExceptions"/> is <see langword="false"/>,
+            /// and the expiration window starts when the task is returned rather than when it completes.
+            /// Avoid memoizing <c>ValueTask&lt;T&gt;</c>, as it must not be awaited multiple times.
+            /// </para>
             /// </remarks>
             /// <param name="expiration">The positive time period after which cached values expire</param>
             /// <param name="maxCacheSize">Optional maximum number of entries to retain in the cache</param>
@@ -123,7 +139,7 @@ namespace Eventualist.Extensions.Functions
                             if (!existing.IsExpired(now))
                             {
                                 existing.Touch(now);
-                                return EvaluateEntry(cache, param, existing, cacheExceptions, maxCacheSize, clock);
+                                return EvaluateEntry(cache, param, existing, cacheExceptions, maxCacheSize: null, clock);
                             }
 
                             var replacement = new ExpiringEntry<TResult>(() => function(param), expiration, clock, now);
@@ -312,7 +328,11 @@ namespace Eventualist.Extensions.Functions
             {
                 if (maxCacheSize.HasValue && cache.Count > maxCacheSize.Value)
                 {
-                    EvictOverflow(cache, clock.GetUtcNow(), maxCacheSize.Value, keepEntry: entry);
+                    SweepExpired(cache, clock.GetUtcNow(), keepEntry: entry);
+                    if (cache.Count > maxCacheSize.Value)
+                    {
+                        EvictOverflow(cache, maxCacheSize.Value, keepEntry: entry);
+                    }
                 }
             }
         }
@@ -338,7 +358,7 @@ namespace Eventualist.Extensions.Functions
 
             if (maxCacheSize.HasValue && cache.Count > maxCacheSize.Value)
             {
-                EvictOverflow(cache, now, maxCacheSize.Value, keepEntry);
+                EvictOverflow(cache, maxCacheSize.Value, keepEntry);
             }
         }
 
@@ -358,12 +378,9 @@ namespace Eventualist.Extensions.Functions
 
         private static void EvictOverflow<TParam, TResult>(
             ConcurrentDictionary<TParam, ExpiringEntry<TResult>> cache,
-            DateTimeOffset now,
             int maxCacheSize,
             ExpiringEntry<TResult> keepEntry) where TParam : notnull
         {
-            SweepExpired(cache, now, keepEntry);
-
             while (cache.Count > maxCacheSize)
             {
                 bool foundVictim = false;

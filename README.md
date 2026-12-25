@@ -14,7 +14,7 @@ dotnet add package Eventualist.Extensions
 Or in your `.csproj`:
 
 ```xml
-<PackageReference Include="Eventualist.Extensions" Version="5.0.2" />
+<PackageReference Include="Eventualist.Extensions" Version="6.0.0" />
 ```
 
 ## Compatibility
@@ -53,6 +53,8 @@ var cached = expensive.MemoizeWithExpiration(
 Func<int, int> addFive = x => x + 5;
 var pipeline = addFive.Compose(x => $"Result: {x}");
 ```
+
+> **Note on asynchronous delegates (`Task<T>`):** `Memoize()` and `MemoizeWithExpiration()` cache the returned `Task<T>` synchronously. A faulted or canceled task will remain cached (until expiration) even when `cacheExceptions` is `false`, because the synchronous factory returned the task without throwing, and expiration starts when the task is returned rather than when it completes. Do not memoize `ValueTask<T>`, as it must not be awaited multiple times.
 
 ### 2. Thread-Safe Default-Value Dictionary
 `Eventualist.Extensions.Collections`
@@ -158,6 +160,19 @@ string upper = name.ThrowIfNull().ToUpperInvariant();
 false.AddNot("implemented"); // "not implemented"
 21.ToOrdinal();              // "21st"
 ```
+
+---
+
+## Migrating from 5.x to 6.0
+
+Version 6.0 introduces .NET 11 support, full nullable reference type analysis (`<Nullable>enable</Nullable>`), and several breaking changes to improve correctness and ergonomics:
+
+- **`ExtendedDictionary<TKey, TValue>` uses composition**: No longer inherits from `Dictionary<TKey, TValue>`. It now wraps `ConcurrentDictionary<TKey, TValue>` and implements `IDictionary<TKey, TValue>` and `IReadOnlyDictionary<TKey, TValue>`. Update any code that typed variables or parameters as `Dictionary<TKey, TValue>` to use `IDictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>`, or `ExtendedDictionary<TKey, TValue>`.
+- **`ExtendedDictionary` indexer contracts**: The concrete `dict[key]` indexer still returns `default` for missing keys and is now annotated with `[MaybeNull]` (which may introduce nullable warnings for non-nullable reference types). Accessing the dictionary through `IDictionary<TKey, TValue>` or `IReadOnlyDictionary<TKey, TValue>` now follows the standard .NET contract and throws `KeyNotFoundException` for missing keys.
+- **Generic type inference on `ObjectExtensions`**: `ThrowIfNull()`, `IsNull()`, and `IsNotNull()` now infer `T` from the receiver (`extension<T>(T? value) where T : class`) instead of taking a method-level `<T>` parameter. Remove explicit type arguments (e.g., change `value.ThrowIfNull<string>()` to `value.ThrowIfNull()`). `ThrowIfNull()` no longer uses an `as T` cast and can never return `null`.
+- **Exception caching defaults in `Memoize()` / `MemoizeWithExpiration()`**: Exceptions are **not** cached by default (`cacheExceptions: false`) so transient failures retry on subsequent calls. Pass `cacheExceptions: true` if you want the previous `Lazy<T>` exception-caching behavior.
+- **Obsolete extension methods**: `IsEmpty()`, `IsNotEmpty()`, `Divide()`, `IsNull()`, `IsNotNull()`, `Clamp()`, `IsEven()`, and `ExtendedDictionary.GetValueOrDefault()` are marked `[Obsolete]` in favor of built-in .NET/C# alternatives (see the table below).
+- **Revised string length contracts**: `Truncate()`, `Abbreviate()`, `Left()`, and `Right()` strictly guarantee that the returned string never exceeds `Math.Max(0, maxLength)` (in UTF-16 code units, including any suffix/symbol) and never split Unicode grapheme clusters or surrogate pairs. Hardcoded special cases (such as the bracketed-suffix `+1` adjustment in `Truncate`, where `"Hello World".Truncate(8, "[more]")` previously returned 9 characters) have been removed.
 
 ---
 
