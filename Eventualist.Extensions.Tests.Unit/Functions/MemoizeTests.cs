@@ -273,18 +273,18 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
             // Expire the entry
             clock.Advance(TimeSpan.FromSeconds(11));
 
-            // Launch 20 concurrent threads hitting the expired key
+            // Launch 20 dedicated worker threads hitting the expired key (avoids ThreadPool starvation on constrained CI runners)
             const int threadCount = 20;
             using var ready = new CountdownEvent(threadCount);
             using var startBarrier = new ManualResetEventSlim(false);
             var results = new int[threadCount];
             var tasks = Enumerable.Range(0, threadCount)
-                .Select(i => Task.Run(() =>
+                .Select(i => Task.Factory.StartNew(() =>
                 {
                     ready.Signal();
-                    startBarrier.Wait(timeout);
+                    Assert.True(startBarrier.Wait(timeout), "Timed out waiting for start barrier.");
                     results[i] = memoized(5);
-                }))
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))
                 .ToArray();
 
             try
@@ -560,13 +560,13 @@ namespace Eventualist.Extensions.Tests.Unit.Functions
             using var ready = new CountdownEvent(threadCount);
             using var startBarrier = new ManualResetEventSlim(false);
             var tasks = Enumerable.Range(0, threadCount)
-                .Select(_ => Task.Run(() =>
+                .Select(_ => Task.Factory.StartNew(() =>
                 {
                     ready.Signal();
-                    startBarrier.Wait(timeout);
+                    Assert.True(startBarrier.Wait(timeout), "Timed out waiting for start barrier.");
                     var result = memoizedFunction(10);
                     Assert.Equal(20, result);
-                }))
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))
                 .ToArray();
 
             try
