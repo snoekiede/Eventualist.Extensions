@@ -48,7 +48,7 @@ We take security seriously. If you discover a security vulnerability in Eventual
 
 Instead, please report security vulnerabilities by email to:
 
-?? **info@esoxsolutions.nl**
+?? **snoekiede@gmail.com**
 
 ### What to Include
 
@@ -146,8 +146,8 @@ This security policy does **not** apply to:
 
 For security-related questions or concerns:
 
-?? Email: info@esoxsolutions.nl  
-?? Company: Esox Solutions  
+?? Email: snoekiede@gmail.com  
+?? Company: Iede Snoek  
 ?? GitHub: [@snoekiede](https://github.com/snoekiede)
 
 ## Additional Resources

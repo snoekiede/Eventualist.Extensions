@@ -244,7 +244,7 @@ By contributing to Eventualist.Extensions, you agree that your contributions wil
 If you have questions or need help:
 - Check existing issues and discussions
 - Create a new issue with the "question" label
-- Contact: info@esoxsolutions.nl
+- Contact: snoekiede@gmail.com
 
 ## Recognition
 

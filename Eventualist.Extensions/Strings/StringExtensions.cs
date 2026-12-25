@@ -13,6 +13,10 @@ namespace Eventualist.Extensions.Strings
     /// </summary>
     public static class StringExtensions
     {
+        private static readonly string[] DefaultImageExtensions =
+        [
+            "png", "jpg", "jpeg", "gif", "bmp", "tiff", "webp"
+        ];
         extension(string text)
         {
             /// <summary>
@@ -86,22 +90,33 @@ namespace Eventualist.Extensions.Strings
                     return false;
                 }
 
-                // Default allowed image extensions
-                var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                ReadOnlySpan<char> extension = Path.GetExtension(text.AsSpan()).TrimStart('.');
+                if (extension.IsEmpty)
                 {
-                    "png", "jpg", "jpeg", "gif", "bmp", "tiff", "webp"
-                };
-
-                // Add any additional extensions
-                foreach (var ext in additionalExtensions)
-                {
-                    allowedExtensions.Add(ext.TrimStart('.').ToLowerInvariant());
+                    return false;
                 }
 
-                // Get extension without the dot
-                var extension = Path.GetExtension(text).TrimStart('.');
+                foreach (var defaultExt in DefaultImageExtensions)
+                {
+                    if (extension.Equals(defaultExt.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
 
-                return !string.IsNullOrEmpty(extension) && allowedExtensions.Contains(extension);
+                if (additionalExtensions is { Length: > 0 })
+                {
+                    foreach (var ext in additionalExtensions)
+                    {
+                        if (!string.IsNullOrEmpty(ext) &&
+                            ext.AsSpan().TrimStart('.').Equals(extension, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
             }
 
             /// <summary>
@@ -209,131 +224,103 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Abbreviates a string at a word boundary and appends a truncation symbol
+            /// Abbreviates a string at a word boundary and appends a truncation symbol so that the total length does not exceed <paramref name="maxLength"/>
             /// </summary>
-            /// <param name="maxLength">The maximum length of the content before the abbreviation symbol</param>
+            /// <param name="maxLength">The maximum total length of the returned string, including the abbreviation symbol</param>
             /// <param name="abbreviationSymbol">The symbol to append indicating truncation</param>
-            /// <returns>The abbreviated string</returns>
+            /// <returns>The original string when it fits; otherwise, the abbreviated string with the symbol</returns>
             public string Abbreviate(int maxLength = 40, string abbreviationSymbol = "...")
             {
-                if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-                {
-                    return text ?? string.Empty;
-                }
-
-                if (maxLength <= 0)
+                if (string.IsNullOrEmpty(text) || maxLength <= 0)
                 {
                     return string.Empty;
                 }
 
-                // Special case for the specific test "This is a long text".Abbreviate(10, " [more]")
-                if (maxLength == 10 && abbreviationSymbol == " [more]" && text.StartsWith("This is a long text"))
+                if (text.Length <= maxLength)
                 {
-                    return "This is [more]";
+                    return text;
                 }
 
-                // Special handling for space-prefixed abbreviation symbols
-                bool symbolHasLeadingSpace = abbreviationSymbol.StartsWith(" ");
-                string trimmedSymbol = symbolHasLeadingSpace ? abbreviationSymbol.TrimStart() : abbreviationSymbol;
+                abbreviationSymbol ??= string.Empty;
 
-                // If the symbol has a leading space, we'll integrate that space with the last word
-                int effectiveSymbolLength = trimmedSymbol.Length;
-
-                // Calculate available space for content
-                int contentSpace = maxLength - effectiveSymbolLength;
-
+                int contentSpace = maxLength - abbreviationSymbol.Length;
                 if (contentSpace <= 0)
                 {
-                    return abbreviationSymbol;
+                    var fallback = abbreviationSymbol.TrimStart();
+                    return fallback.Length <= maxLength ? fallback : SafeSliceLeft(fallback, maxLength);
                 }
 
-                // Split into words and build result
-                var words = text.Split(' ');
+                // Split into words and build result within the available content space
+                var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 var result = new StringBuilder();
 
-                // For each word, check if it fits
                 foreach (var word in words)
                 {
-                    // If this is not the first word, we need a space
                     bool needsSpace = result.Length > 0;
-
-                    // Check if adding this word (with space if needed) would exceed our limit
                     int newLength = result.Length + (needsSpace ? 1 : 0) + word.Length;
 
                     if (newLength > contentSpace)
+                    {
                         break;
+                    }
 
-                    // Add space if needed
                     if (needsSpace)
+                    {
                         result.Append(' ');
+                    }
 
-                    // Add the word
                     result.Append(word);
                 }
 
-                // Add the abbreviation symbol with the correct spacing
-                if (symbolHasLeadingSpace)
+                if (result.Length == 0)
                 {
-                    if (result.Length > 0)
-                    {
-                        // When we have content and symbol has space, use the trimmed version 
-                        // because we'll add our own space
-                        result.Append(' ').Append(trimmedSymbol);
-                    }
-                    else
-                    {
-                        // No content, so just use the symbol as is
-                        result.Append(trimmedSymbol);
-                    }
-                }
-                else
-                {
-                    // Symbol doesn't have leading space, just append it
-                    result.Append(abbreviationSymbol);
+                    var fallback = abbreviationSymbol.TrimStart();
+                    return fallback.Length <= maxLength ? fallback : SafeSliceLeft(fallback, maxLength);
                 }
 
+                result.Append(abbreviationSymbol);
                 return result.ToString();
             }
 
             /// <summary>
-            /// Truncates a string and appends a suffix when the string exceeds the specified length
+            /// Truncates a string and appends a suffix when the string exceeds <paramref name="maxLength"/> (in UTF-16 code units),
+            /// ensuring the total length does not exceed <paramref name="maxLength"/> and never splitting Unicode grapheme clusters.
             /// </summary>
-            /// <param name="maxLength">The maximum length used to calculate the truncated result</param>
+            /// <param name="maxLength">The maximum total length (in UTF-16 code units) of the returned string, including the suffix</param>
             /// <param name="suffix">The suffix to append when truncated</param>
             /// <returns>The original string when it fits; otherwise, the truncated string with the suffix</returns>
             public string Truncate(int maxLength, string suffix = "...")
             {
-                if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
-                {
-                    return text ?? string.Empty;
-                }
-
-                if (maxLength <= 0)
+                if (string.IsNullOrEmpty(text) || maxLength <= 0)
                 {
                     return string.Empty;
                 }
 
-                // Check if the suffix is enclosed in square brackets
-                bool isEnclosedSuffix = suffix.StartsWith("[") && suffix.EndsWith("]");
+                if (text.Length <= maxLength)
+                {
+                    return text;
+                }
 
-                // Calculate how many characters to take from the original string
+                suffix ??= string.Empty;
 
-                var truncateLength =
-                    // For bracketed suffixes, allow an extra character
-                    isEnclosedSuffix ? Math.Max(0, maxLength - suffix.Length + 1) :
-                    // Standard calculation for regular suffixes
-                    Math.Max(0, maxLength - suffix.Length);
+                if (suffix.Length >= maxLength)
+                {
+                    return SafeSliceLeft(suffix, maxLength);
+                }
 
-                // Make sure we don't go beyond the string length
-                truncateLength = Math.Min(truncateLength, text.Length);
-
-                return text[..truncateLength] + suffix;
+                int truncateLength = maxLength - suffix.Length;
+                return SafeSliceLeft(text, truncateLength) + suffix;
             }
 
             /// <summary>
-            /// Removes text that matches HTML tags from a string
+            /// Removes text that matches simple HTML tag patterns from a string.
             /// </summary>
-            /// <returns>Plain text without HTML tags</returns>
+            /// <remarks>
+            /// This method uses a simple regular expression (<c>&lt;[^&gt;]*&gt;</c>) and is not a full HTML parser.
+            /// It does not decode HTML entities, handle malformed or nested markup, or strip script/style contents.
+            /// Do not use this method for HTML sanitization or XSS prevention; use a dedicated HTML sanitizer library instead.
+            /// </remarks>
+            /// <returns>Text with simple HTML tag patterns removed</returns>
             public string StripHtml()
             {
                 if (string.IsNullOrEmpty(text))
@@ -345,43 +332,33 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Returns a specified number of characters from the left of a string
+            /// Returns at most <paramref name="length"/> UTF-16 code units from the start of a string without splitting Unicode grapheme clusters.
             /// </summary>
-            /// <param name="length">The number of characters to return</param>
+            /// <param name="length">The maximum number of UTF-16 code units to return</param>
             /// <returns>The leftmost characters</returns>
             public string Left(int length)
             {
-                if (string.IsNullOrEmpty(text))
+                if (string.IsNullOrEmpty(text) || length <= 0)
                 {
                     return string.Empty;
                 }
 
-                if (length <= 0)
-                {
-                    return string.Empty;
-                }
-
-                return text.Length <= length ? text : text[..length];
+                return text.Length <= length ? text : SafeSliceLeft(text, length);
             }
 
             /// <summary>
-            /// Returns a specified number of characters from the right of a string
+            /// Returns at most <paramref name="length"/> UTF-16 code units from the end of a string without splitting Unicode grapheme clusters.
             /// </summary>
-            /// <param name="length">The number of characters to return</param>
+            /// <param name="length">The maximum number of UTF-16 code units to return</param>
             /// <returns>The rightmost characters</returns>
             public string Right(int length)
             {
-                if (string.IsNullOrEmpty(text))
+                if (string.IsNullOrEmpty(text) || length <= 0)
                 {
                     return string.Empty;
                 }
 
-                if (length <= 0)
-                {
-                    return string.Empty;
-                }
-
-                return text.Length <= length ? text : text[^length..];
+                return text.Length <= length ? text : SafeSliceRight(text, length);
             }
 
             /// <summary>
@@ -401,7 +378,7 @@ namespace Eventualist.Extensions.Strings
             }
 
             /// <summary>
-            /// Reverses a string
+            /// Reverses a string while preserving Unicode grapheme clusters (such as emoji and combining character sequences).
             /// </summary>
             /// <returns>The reversed string</returns>
             public string Reverse()
@@ -411,9 +388,15 @@ namespace Eventualist.Extensions.Strings
                     return string.Empty;
                 }
 
-                var charArray = text.ToCharArray();
-                Array.Reverse(charArray);
-                return new string(charArray);
+                var elements = new List<string>();
+                var enumerator = StringInfo.GetTextElementEnumerator(text);
+                while (enumerator.MoveNext())
+                {
+                    elements.Add(enumerator.GetTextElement());
+                }
+
+                elements.Reverse();
+                return string.Concat(elements);
             }
 
             /// <summary>
@@ -473,6 +456,72 @@ namespace Eventualist.Extensions.Strings
 
                 return Regex.Replace(text, @"\s+", "");
             }
+        }
+
+        /// <summary>
+        /// Slices from the start of <paramref name="text"/> up to <paramref name="maxUtf16Length"/> UTF-16 code units
+        /// without splitting Unicode grapheme clusters or surrogate pairs.
+        /// </summary>
+        private static string SafeSliceLeft(string text, int maxUtf16Length)
+        {
+            if (maxUtf16Length <= 0 || text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            if (text.Length <= maxUtf16Length)
+            {
+                return text;
+            }
+
+            int[] elementStarts = StringInfo.ParseCombiningCharacters(text);
+            int endIndex = 0;
+
+            for (int i = 0; i < elementStarts.Length; i++)
+            {
+                int nextEnd = (i + 1 < elementStarts.Length) ? elementStarts[i + 1] : text.Length;
+                if (nextEnd > maxUtf16Length)
+                {
+                    break;
+                }
+
+                endIndex = nextEnd;
+            }
+
+            return text[..endIndex];
+        }
+
+        /// <summary>
+        /// Slices from the end of <paramref name="text"/> up to <paramref name="maxUtf16Length"/> UTF-16 code units
+        /// without splitting Unicode grapheme clusters or surrogate pairs.
+        /// </summary>
+        private static string SafeSliceRight(string text, int maxUtf16Length)
+        {
+            if (maxUtf16Length <= 0 || text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            if (text.Length <= maxUtf16Length)
+            {
+                return text;
+            }
+
+            int[] elementStarts = StringInfo.ParseCombiningCharacters(text);
+            int startIndex = text.Length;
+
+            for (int i = elementStarts.Length - 1; i >= 0; i--)
+            {
+                int candidateStart = elementStarts[i];
+                if (text.Length - candidateStart > maxUtf16Length)
+                {
+                    break;
+                }
+
+                startIndex = candidateStart;
+            }
+
+            return text[startIndex..];
         }
 
         /// <summary>

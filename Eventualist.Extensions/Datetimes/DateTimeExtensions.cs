@@ -4,6 +4,30 @@ using System.Globalization;
 namespace Eventualist.Extensions.Datetimes
 {
     /// <summary>
+    /// Configurable labels and format templates for <see cref="DateTimeExtensions"/> relative time formatting.
+    /// </summary>
+    public sealed record RelativeTimeLabels(
+        string JustNow = "just now",
+        string Minute = "minute",
+        string Minutes = "minutes",
+        string Hour = "hour",
+        string Hours = "hours",
+        string Day = "day",
+        string Days = "days",
+        string Month = "month",
+        string Months = "months",
+        string Year = "year",
+        string Years = "years",
+        string PastFormat = "{0} ago",
+        string FutureFormat = "in {0}")
+    {
+        /// <summary>
+        /// Default English relative time labels.
+        /// </summary>
+        public static RelativeTimeLabels English { get; } = new();
+    }
+
+    /// <summary>
     /// Extension methods for DateTime operations
     /// </summary>
     public static class DateTimeExtensions
@@ -71,12 +95,12 @@ namespace Eventualist.Extensions.Datetimes
             }
 
             /// <summary>
-            /// Returns a new DateTime set to the start of the month
+            /// Returns a new DateTime set to the start of the month, preserving <see cref="DateTime.Kind"/>.
             /// </summary>
             /// <returns>A DateTime set to the start of the month</returns>
             public DateTime StartOfMonth()
             {
-                return new DateTime(date.Year, date.Month, 1);
+                return new DateTime(date.Year, date.Month, 1, 0, 0, 0, date.Kind);
             }
 
             /// <summary>
@@ -153,8 +177,15 @@ namespace Eventualist.Extensions.Datetimes
             }
 
             /// <summary>
-            /// Returns a human-readable relative time string (e.g., "2 hours ago", "3 days ago")
+            /// Returns a human-readable relative time string (e.g., "2 hours ago", "3 days ago").
             /// </summary>
+            /// <remarks>
+            /// When <paramref name="date"/> has <see cref="DateTimeKind.Utc"/>, it is compared against UTC time from <paramref name="timeProvider"/>.
+            /// When <paramref name="date"/> has <see cref="DateTimeKind.Local"/> or <see cref="DateTimeKind.Unspecified"/>,
+            /// it is compared against local time from <paramref name="timeProvider"/>.
+            /// </remarks>
+            /// <param name="timeProvider">Optional time provider for deterministic clock control (defaults to <see cref="TimeProvider.System"/>)</param>
+            /// <param name="labels">Optional localized labels and format templates (defaults to <see cref="RelativeTimeLabels.English"/>)</param>
             /// <returns>A relative time string</returns>
             /// <example>
             /// <code>
@@ -162,19 +193,41 @@ namespace Eventualist.Extensions.Datetimes
             /// pastDate.ToRelativeTime() // Returns "2 hours ago"
             /// </code>
             /// </example>
-            public string ToRelativeTime()
+            public string ToRelativeTime(TimeProvider? timeProvider = null, RelativeTimeLabels? labels = null)
             {
-                return ToRelativeTime(DateTime.Now);
+                var clock = timeProvider ?? TimeProvider.System;
+                var referenceDate = date.Kind == DateTimeKind.Utc
+                    ? clock.GetUtcNow().UtcDateTime
+                    : clock.GetLocalNow().DateTime;
+
+                return date.ToRelativeTime(referenceDate, labels);
             }
 
             /// <summary>
-            /// Returns a human-readable relative time string compared to a specific date
+            /// Returns a human-readable relative time string compared to a specific reference date.
             /// </summary>
+            /// <remarks>
+            /// If one value is <see cref="DateTimeKind.Utc"/> and the other is <see cref="DateTimeKind.Local"/>,
+            /// both are converted to UTC before computing the elapsed time. Otherwise, the two values are compared directly
+            /// in the same nominal time zone.
+            /// </remarks>
             /// <param name="referenceDate">The date to compare against</param>
+            /// <param name="labels">Optional localized labels and format templates (defaults to <see cref="RelativeTimeLabels.English"/>)</param>
             /// <returns>A relative time string</returns>
-            public string ToRelativeTime(DateTime referenceDate)
+            public string ToRelativeTime(DateTime referenceDate, RelativeTimeLabels? labels = null)
             {
-                var timeSpan = referenceDate - date;
+                var effectiveLabels = labels ?? RelativeTimeLabels.English;
+
+                DateTime normalizedDate = date;
+                DateTime normalizedReference = referenceDate;
+                if ((date.Kind == DateTimeKind.Utc && referenceDate.Kind == DateTimeKind.Local) ||
+                    (date.Kind == DateTimeKind.Local && referenceDate.Kind == DateTimeKind.Utc))
+                {
+                    normalizedDate = date.ToUniversalTime();
+                    normalizedReference = referenceDate.ToUniversalTime();
+                }
+
+                var timeSpan = normalizedReference - normalizedDate;
                 var isFuture = timeSpan.TotalSeconds < 0;
                 var absoluteSpan = timeSpan.Duration();
 
@@ -182,40 +235,38 @@ namespace Eventualist.Extensions.Datetimes
 
                 if (absoluteSpan.TotalSeconds < 60)
                 {
-                    result = "just now";
+                    return effectiveLabels.JustNow;
                 }
                 else if (absoluteSpan.TotalMinutes < 60)
                 {
                     var minutes = (int)absoluteSpan.TotalMinutes;
-                    result = $"{minutes} minute{(minutes == 1 ? "" : "s")}";
+                    result = $"{minutes} {(minutes == 1 ? effectiveLabels.Minute : effectiveLabels.Minutes)}";
                 }
                 else if (absoluteSpan.TotalHours < 24)
                 {
                     var hours = (int)absoluteSpan.TotalHours;
-                    result = $"{hours} hour{(hours == 1 ? "" : "s")}";
+                    result = $"{hours} {(hours == 1 ? effectiveLabels.Hour : effectiveLabels.Hours)}";
                 }
                 else if (absoluteSpan.TotalDays < 30)
                 {
                     var days = (int)absoluteSpan.TotalDays;
-                    result = $"{days} day{(days == 1 ? "" : "s")}";
+                    result = $"{days} {(days == 1 ? effectiveLabels.Day : effectiveLabels.Days)}";
                 }
                 else if (absoluteSpan.TotalDays < 365)
                 {
                     var months = (int)(absoluteSpan.TotalDays / 30);
-                    result = $"{months} month{(months == 1 ? "" : "s")}";
+                    result = $"{months} {(months == 1 ? effectiveLabels.Month : effectiveLabels.Months)}";
                 }
                 else
                 {
                     var years = (int)(absoluteSpan.TotalDays / 365);
-                    result = $"{years} year{(years == 1 ? "" : "s")}";
+                    result = $"{years} {(years == 1 ? effectiveLabels.Year : effectiveLabels.Years)}";
                 }
 
-                if (result == "just now")
-                {
-                    return result;
-                }
-
-                return isFuture ? $"in {result}" : $"{result} ago";
+                return string.Format(
+                    CultureInfo.InvariantCulture,
+                    isFuture ? effectiveLabels.FutureFormat : effectiveLabels.PastFormat,
+                    result);
             }
 
             /// <summary>

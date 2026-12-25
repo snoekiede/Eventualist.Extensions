@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Eventualist.Extensions.Collections;
 using Xunit;
 
@@ -402,6 +404,84 @@ namespace Eventualist.Extensions.Tests.Collections
             Assert.Equal("default", result);
         }
         
+        #endregion
+
+        #region Composition & Interface Tests
+
+        [Fact]
+        public void ExtendedDictionary_DoesNotInheritFromDictionary()
+        {
+            Assert.False(typeof(Dictionary<string, int>).IsAssignableFrom(typeof(ExtendedDictionary<string, int>)));
+            Assert.True(typeof(IDictionary<string, int>).IsAssignableFrom(typeof(ExtendedDictionary<string, int>)));
+            Assert.True(typeof(IReadOnlyDictionary<string, int>).IsAssignableFrom(typeof(ExtendedDictionary<string, int>)));
+        }
+
+        [Fact]
+        public void IDictionaryInterface_IndexerThrowsKeyNotFoundExceptionForMissingKey()
+        {
+            IDictionary<string, int> dictionary = new ExtendedDictionary<string, int>();
+            IReadOnlyDictionary<string, int> readOnlyDictionary = (IReadOnlyDictionary<string, int>)dictionary;
+
+            Assert.Throws<KeyNotFoundException>(() => _ = dictionary["missing"]);
+            Assert.Throws<KeyNotFoundException>(() => _ = readOnlyDictionary["missing"]);
+        }
+
+        [Fact]
+        public void Add_DuplicateKey_ThrowsArgumentException()
+        {
+            var dictionary = new ExtendedDictionary<string, int>();
+            dictionary.Add("key", 1);
+
+            Assert.Throws<ArgumentException>(() => dictionary.Add("key", 2));
+        }
+
+        [Fact]
+        public void TryAdd_TryUpdate_TryRemove_WorkCorrectly()
+        {
+            var dictionary = new ExtendedDictionary<string, int>();
+
+            Assert.True(dictionary.TryAdd("key", 1));
+            Assert.False(dictionary.TryAdd("key", 2));
+            Assert.True(dictionary.TryUpdate("key", 10, 1));
+            Assert.False(dictionary.TryUpdate("key", 20, 1));
+            Assert.Equal(10, dictionary["key"]);
+            Assert.True(dictionary.TryRemove("key", out var removed));
+            Assert.Equal(10, removed);
+            Assert.True(dictionary.IsEmpty);
+        }
+
+        #endregion
+
+        #region Concurrency Tests
+
+        [Fact]
+        public async Task ConcurrentWritesAndGetOrAdd_AreThreadSafe()
+        {
+            var dictionary = new ExtendedDictionary<int, int>();
+            const int threadCount = 8;
+            const int itemsPerThread = 250;
+
+            var tasks = Enumerable.Range(0, threadCount).Select(t => Task.Run(() =>
+            {
+                for (int i = 0; i < itemsPerThread; i++)
+                {
+                    var key = (t * itemsPerThread) + i;
+                    dictionary[key] = key;
+                    dictionary.AddOrUpdate(i, 1, (_, existing) => existing + 1);
+                    _ = dictionary.GetOrAdd(key, k => k);
+                    _ = dictionary[key + 100_000, -1];
+                }
+            })).ToArray();
+
+            await Task.WhenAll(tasks);
+
+            Assert.Equal(threadCount * itemsPerThread, dictionary.Count);
+            for (int i = 0; i < itemsPerThread; i++)
+            {
+                Assert.True(dictionary[i] >= 1);
+            }
+        }
+
         #endregion
     }
 }

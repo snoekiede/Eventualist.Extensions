@@ -44,7 +44,7 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         [Fact]
         public void TestShowIfNoneWithNullString()
         {
-            var processed = ((string)null).ShowIfNone("Default");
+            var processed = ((string?)null).ShowIfNone("Default");
             Assert.Equal("Default", processed);
         }
 
@@ -210,8 +210,15 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         [Fact]
         public void TestAbbreviate_WithCustomSymbol_UsesCustomSymbol()
         {
-            var result = "This is a long text".Abbreviate(10, " [more]");
-            Assert.Equal("This is [more]", result);
+            Assert.Equal("This is [more]", "This is a long text".Abbreviate(14, " [more]"));
+            Assert.Equal("[more]", "This is a long text".Abbreviate(10, " [more]"));
+        }
+
+        [Fact]
+        public void TestAbbreviate_WhenMaxLengthShorterThanSymbol_NeverExceedsMaxLength()
+        {
+            Assert.Equal("..", "Hello World".Abbreviate(2, "..."));
+            Assert.Equal("[mor", "Hello World".Abbreviate(4, " [more]"));
         }
 
         [Fact]
@@ -237,7 +244,37 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         [Fact]
         public void TestTruncate_WithCustomSuffix_UsesCustomSuffix()
         {
-            Assert.Equal("Hel[more]", "Hello World".Truncate(8, "[more]"));
+            Assert.Equal("He[more]", "Hello World".Truncate(8, "[more]"));
+        }
+
+        [Fact]
+        public void TestTruncate_WhenMaxLengthShorterThanSuffix_NeverExceedsMaxLength()
+        {
+            Assert.Equal("..", "Hello World".Truncate(2, "..."));
+            Assert.Equal("[mor", "Hello World".Truncate(4, "[more]"));
+        }
+
+        [Fact]
+        public void TestTruncate_WithUnicodeGraphemes_NeverSplitsSurrogatePairsOrCombiningSequences()
+        {
+            Assert.Equal("A", "A😀B".Truncate(2, ""));
+            Assert.Equal("A😀", "A😀B".Truncate(3, ""));
+            Assert.Equal("A...", "A😀BCDE".Truncate(5, "..."));
+            Assert.Equal("A😀...", "A😀BCDE".Truncate(6, "..."));
+            Assert.Equal("", "e\u0301a".Truncate(1, ""));
+            Assert.Equal("e\u0301", "e\u0301a".Truncate(2, ""));
+        }
+
+        [Fact]
+        public void TestLeftAndRight_WithUnicodeGraphemes_NeverSplitsSurrogatePairsOrCombiningSequences()
+        {
+            Assert.Equal("A", "A😀B".Left(2));
+            Assert.Equal("A😀", "A😀B".Left(3));
+            Assert.Equal("B", "A😀B".Right(2));
+            Assert.Equal("😀B", "A😀B".Right(3));
+            Assert.Equal("", "e\u0301a".Left(1));
+            Assert.Equal("a", "e\u0301a".Right(1));
+            Assert.Equal("e\u0301a", "e\u0301a".Right(3));
         }
 
         [Fact]
@@ -332,6 +369,9 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         [Theory]
         [InlineData("Hello", "olleH")]
         [InlineData("12345", "54321")]
+        [InlineData("e\u0301a", "ae\u0301")]
+        [InlineData("👍🏽a", "a👍🏽")]
+        [InlineData("👨‍👩‍👧‍👦!", "!👨‍👩‍👧‍👦")]
         [InlineData("", "")]
         [InlineData(null, "")]
         public void TestReverse(string? input, string expected)
@@ -394,6 +434,119 @@ namespace Eventualist.Extensions.Tests.Unit.Strings
         {
             var input = "Hello \t\r\n World";
             Assert.Equal("HelloWorld", input.RemoveWhitespace());
+        }
+
+        #endregion
+
+        #region Length Contract Property-Based Tests
+
+        [Fact]
+        public void LengthLimitingMethods_NeverExceedMaxLength_AcrossDiverseInputs()
+        {
+            var inputs = new string?[]
+            {
+                null,
+                "",
+                "a",
+                "Hello",
+                "Hello World",
+                "This is a long text with multiple words to test boundaries",
+                "Supercalifragilisticexpialidocious",
+                "   leading and   multiple   spaces   ",
+                "One Two Three Four Five Six Seven Eight Nine Ten"
+            };
+
+            var suffixes = new[]
+            {
+                "",
+                ".",
+                "...",
+                "[more]",
+                " [more]",
+                " (continued...)"
+            };
+
+            var lengths = new[] { -10, -1, 0, 1, 2, 3, 4, 5, 8, 10, 14, 20, 50, 100 };
+
+            foreach (var input in inputs)
+            {
+                foreach (var maxLength in lengths)
+                {
+                    var expectedLimit = Math.Max(0, maxLength);
+
+                    var leftResult = input.Left(maxLength);
+                    Assert.True(leftResult.Length <= expectedLimit,
+                        $"Left({maxLength}) returned length {leftResult.Length} for \"{input}\"");
+
+                    var rightResult = input.Right(maxLength);
+                    Assert.True(rightResult.Length <= expectedLimit,
+                        $"Right({maxLength}) returned length {rightResult.Length} for \"{input}\"");
+
+                    if (input != null && maxLength >= 0)
+                    {
+                        Assert.StartsWith(leftResult, input);
+                        Assert.EndsWith(rightResult, input);
+                    }
+
+                    foreach (var suffix in suffixes)
+                    {
+                        var truncateResult = input.Truncate(maxLength, suffix);
+                        Assert.True(truncateResult.Length <= expectedLimit,
+                            $"Truncate({maxLength}, \"{suffix}\") returned \"{truncateResult}\" (length {truncateResult.Length}) for \"{input}\"");
+
+                        var abbreviateResult = input.Abbreviate(maxLength, suffix);
+                        Assert.True(abbreviateResult.Length <= expectedLimit,
+                            $"Abbreviate({maxLength}, \"{suffix}\") returned \"{abbreviateResult}\" (length {abbreviateResult.Length}) for \"{input}\"");
+
+                        if (input != null && input.Length <= maxLength && maxLength >= 0)
+                        {
+                            Assert.Equal(input, truncateResult);
+                            Assert.Equal(input, abbreviateResult);
+                            Assert.Equal(input, leftResult);
+                            Assert.Equal(input, rightResult);
+                        }
+                    }
+                }
+            }
+        }
+
+        [Fact]
+        public void LengthLimitingMethods_NeverExceedMaxLength_ForRandomizedInputs()
+        {
+            var random = new Random(42);
+            const string alphabet = "abcdefghijklmnopqrstuvwxyz     ";
+
+            string GenerateRandomString(int length)
+            {
+                var chars = new char[length];
+                for (int i = 0; i < length; i++)
+                {
+                    chars[i] = alphabet[random.Next(alphabet.Length)];
+                }
+                return new string(chars);
+            }
+
+            var suffixes = new[] { "", "...", "[more]", " [more]", ">>>" };
+
+            for (int trial = 0; trial < 200; trial++)
+            {
+                var input = GenerateRandomString(random.Next(0, 80));
+                var maxLength = random.Next(-5, 90);
+                var suffix = suffixes[random.Next(suffixes.Length)];
+                var expectedLimit = Math.Max(0, maxLength);
+
+                var truncateResult = input.Truncate(maxLength, suffix);
+                Assert.True(truncateResult.Length <= expectedLimit);
+
+                var abbreviateResult = input.Abbreviate(maxLength, suffix);
+                Assert.True(abbreviateResult.Length <= expectedLimit);
+
+                var leftResult = input.Left(maxLength);
+                Assert.True(leftResult.Length <= expectedLimit);
+
+                var rightResult = input.Right(maxLength);
+                Assert.True(rightResult.Length <= expectedLimit);
+            }
         }
 
         #endregion

@@ -81,8 +81,13 @@ namespace Eventualist.Extensions.Booleans
             /// <returns>The lowercase or uppercase string representation; an empty string when the value is null</returns>
             public string ToString(bool uppercase = false)
             {
-                string result = variable.ToString().ToLowerInvariant();
-                return uppercase ? result.ToUpperInvariant() : result;
+                if (!variable.HasValue)
+                {
+                    return string.Empty;
+                }
+
+                string result = variable.Value.ToString();
+                return uppercase ? result.ToUpperInvariant() : result.ToLowerInvariant();
             }
         }
     }

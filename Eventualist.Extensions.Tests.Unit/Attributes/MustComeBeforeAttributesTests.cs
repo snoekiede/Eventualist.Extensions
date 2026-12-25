@@ -12,6 +12,13 @@ namespace Eventualist.Extensions.Tests.Unit.Attributes
         public DateTime StartDate { get; set; }
         public DateTime EndDate { get; set; }
     }
+
+    internal class NullableTimePeriod
+    {
+        [MustComeBefore("EndDate")]
+        public DateTime? StartDate { get; set; }
+        public DateTime? EndDate { get; set; }
+    }
     public class MustComeBeforeAttributesTests
     {
         [Fact]
@@ -62,8 +69,54 @@ namespace Eventualist.Extensions.Tests.Unit.Attributes
             var isValid = Validator.TryValidateObject(period, context, results, true);
 
             Assert.False(isValid);
+        }
 
+        [Fact]
+        public void TestNullableComparisonProperty_ValidPeriod()
+        {
+            var period = new NullableTimePeriod
+            {
+                StartDate = new DateTime(2026, 1, 1),
+                EndDate = new DateTime(2026, 1, 10)
+            };
 
+            var context = new ValidationContext(period);
+            var results = new List<ValidationResult>();
+            var isValid = Validator.TryValidateObject(period, context, results, true);
+
+            Assert.True(isValid);
+        }
+
+        [Fact]
+        public void TestNullableComparisonProperty_InvalidPeriod()
+        {
+            var period = new NullableTimePeriod
+            {
+                StartDate = new DateTime(2026, 1, 10),
+                EndDate = new DateTime(2026, 1, 1)
+            };
+
+            var context = new ValidationContext(period);
+            var results = new List<ValidationResult>();
+            var isValid = Validator.TryValidateObject(period, context, results, true);
+
+            Assert.False(isValid);
+        }
+
+        [Fact]
+        public void TestNullableComparisonProperty_NullEndDate_IsValid()
+        {
+            var period = new NullableTimePeriod
+            {
+                StartDate = new DateTime(2026, 1, 10),
+                EndDate = null
+            };
+
+            var context = new ValidationContext(period);
+            var results = new List<ValidationResult>();
+            var isValid = Validator.TryValidateObject(period, context, results, true);
+
+            Assert.True(isValid);
         }
     }
 }

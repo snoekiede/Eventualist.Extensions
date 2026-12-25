@@ -8,7 +8,7 @@ namespace Eventualist.Extensions.Objects
     /// </summary>
     public static class ObjectExtensions
     {
-        extension(Object o)
+        extension<T>(T? value) where T : class
         {
             /// <summary>
             /// Determines whether an object is null
@@ -21,9 +21,10 @@ namespace Eventualist.Extensions.Objects
             /// "hello".IsNull() // Returns false
             /// </code>
             /// </example>
-            public bool IsNull<T>() where T : class
+            [Obsolete("Use 'value is null' instead.")]
+            public bool IsNull()
             {
-                return o is null;
+                return value is null;
             }
 
             /// <summary>
@@ -37,15 +38,15 @@ namespace Eventualist.Extensions.Objects
             /// ((string?)null).IsNotNull() // Returns false
             /// </code>
             /// </example>
-            public bool IsNotNull<T>() where T : class
+            [Obsolete("Use 'value is not null' instead.")]
+            public bool IsNotNull()
             {
-                return o is not null;
+                return value is not null;
             }
 
             /// <summary>
             /// Throws an ArgumentNullException if the object is null, optionally with a custom message
             /// </summary>
-            /// <typeparam name="T">The type of the object</typeparam>
             /// <param name="message">The custom error message</param>
             /// <param name="paramName">The name of the parameter (automatically captured)</param>
             /// <returns>The non-null object</returns>
@@ -53,31 +54,22 @@ namespace Eventualist.Extensions.Objects
             /// <example>
             /// <code>
             /// string? text = GetText();
-            /// text.ThrowIfNull(); // Throws if text is null
+            /// var upper = text.ThrowIfNull().ToUpperInvariant();
             /// </code>
             /// </example>
-            public T ThrowIfNull<T>(string? message = null,
-                [CallerArgumentExpression("o")] string? paramName = null) where T : class
+            public T ThrowIfNull(
+                string? message = null,
+                [CallerArgumentExpression(nameof(value))] string? paramName = null)
             {
-                if (o is null)
+                if (value is null)
                 {
-                    if (message is null)
-                    {
-                        ArgumentNullException.ThrowIfNull(o, paramName);
-                    }
-
-                    throw new ArgumentNullException(paramName, message);
+                    throw message is null
+                        ? new ArgumentNullException(paramName)
+                        : new ArgumentNullException(paramName, message);
                 }
 
-                return o as T;
+                return value;
             }
         }
-
-
-        
-
-
-
-
     }
 }
